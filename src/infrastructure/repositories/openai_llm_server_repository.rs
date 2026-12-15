@@ -417,7 +417,7 @@ mod tests {
         let mut server = mockito::Server::new();
         let completion = server
             .mock("POST", "/v1/chat/completions")
-            .match_header_missing("authorization")
+            .match_header("authorization", mockito::Matcher::Missing)
             .with_body(ANSWER)
             .create();
         let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
