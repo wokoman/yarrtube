@@ -20,7 +20,7 @@
 - [x] 2.8 `it_should_skip_a_video_whose_subtitles_are_still_pending`: subtitles `Pending` or `Retrying`, opt-in on; the model is not asked and no verdict is stored.
 - [x] 2.9 `it_should_categorize_from_the_details_when_the_subtitle_retries_gave_up`: subtitles `Failed`, opt-in on; asked from the details.
 - [x] 2.10 `it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_on`: sync of a video with `Unavailable` subtitles, a description, a pending category and the opt-in on schedules `CategorizeVideo`.
-- [ ] 2.11 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_off`: the same video with the opt-in off schedules no `CategorizeVideo`.
+- [x] 2.11 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_off`: the same video with the opt-in off schedules no `CategorizeVideo`.
 - [ ] 2.12 `it_should_not_schedule_a_categorization_while_subtitles_are_still_pending`: `Pending` subtitles with the opt-in on schedules `FetchSubtitles` when due, never `CategorizeVideo`.
 - [ ] 2.13 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags`: `Unavailable` subtitles, opt-in on, a pending category and no metadata (or metadata with only a genre); nothing scheduled.
 - [ ] 2.14 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_source_has_summaries_off`: channel with `summaries_enabled` `false` and `categorization_enabled` `true`, subtitles `Unavailable`, opt-in on; nothing scheduled.

@@ -2926,6 +2926,36 @@ fn it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_op
 }
 
 #[test]
+fn it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_off() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = uncaptioned_video();
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_categorization(&db, &video, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository.save(&categorization_on()).unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Unchanged));
+    assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
+}
+
+#[test]
 fn it_should_not_schedule_a_categorization_when_the_source_has_categorization_off() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
