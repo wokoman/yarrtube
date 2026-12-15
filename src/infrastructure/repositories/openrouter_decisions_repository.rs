@@ -149,12 +149,13 @@ impl OpenRouterDecisionsRepository {
         }
     }
 
-    /// OpenRouter's error message, or the start of a body that isn't one.
-    fn api_error(response: reqwest::blocking::Response) -> anyhow::Result<String> {
-        let body = response.text()?;
-        Ok(serde_json::from_str::<ErrorEnvelope>(&body)
+    /// OpenRouter's error message, or the start of a body that isn't one;
+    /// empty when the body is unreadable, since the status still classifies.
+    fn api_error(response: reqwest::blocking::Response) -> String {
+        let body = response.text().unwrap_or_default();
+        serde_json::from_str::<ErrorEnvelope>(&body)
             .map(|envelope| envelope.error.message().to_string())
-            .unwrap_or_else(|_| body.chars().take(ERROR_BODY_CHARS).collect::<String>()))
+            .unwrap_or_else(|_| body.chars().take(ERROR_BODY_CHARS).collect::<String>())
     }
 
     /// The error a failed decision call maps to.
@@ -190,7 +191,7 @@ impl DecisionRepository for OpenRouterDecisionsRepository {
             })?;
         let status = response.status();
         if !status.is_success() {
-            let message = Self::api_error(response)?;
+            let message = Self::api_error(response);
             return Err(anyhow::anyhow!("OpenRouter answered {status}: {message}")
                 .context(DecisionEngineUnavailable));
         }
@@ -222,7 +223,7 @@ impl DecisionRepository for OpenRouterDecisionsRepository {
             .map_err(Self::send_error)?;
         let status = response.status();
         if !status.is_success() {
-            let message = Self::api_error(response)?;
+            let message = Self::api_error(response);
             return Err(Self::call_error(status, &message));
         }
         let response: DecisionResponse = response
@@ -388,6 +389,7 @@ mod tests {
     use crate::domain::decision_engine::{
         DecisionAnswer, DecisionCriteria, DecisionQuestion, DecisionRequest, DecisionState,
     };
+    use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
     use std::time::Duration;
@@ -769,6 +771,32 @@ mod tests {
             .unwrap_err();
         handle.join().unwrap();
         assert!(error.is::<DecisionCallRejected>(), "dropped: {error:#}");
+    }
+
+    #[test]
+    fn it_should_classify_a_status_even_when_the_error_body_is_unreadable() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"bad",
+                );
+            }
+        });
+        let repo = OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: format!("http://{addr}"),
+            api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
+        }));
+
+        let error = repo
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
+
+        handle.join().unwrap();
+        assert!(error.is::<DecisionEngineUnavailable>(), "{error:#}");
     }
 
     #[test]
