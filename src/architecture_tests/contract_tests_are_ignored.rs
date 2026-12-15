@@ -1,5 +1,6 @@
-//! Tests against the real YouTube / Anthropic live in `youtube_contract_tests`
-//! / `anthropic_contract_tests` modules and are `#[ignore]`d: `cargo test`
+//! Tests against the real YouTube / Anthropic / OpenRouter live in
+//! `youtube_contract_tests` / `anthropic_contract_tests` /
+//! `openrouter_contract_tests` modules and are `#[ignore]`d: `cargo test`
 //! skips them and `scripts/run-tests.sh --contract` runs them by name.
 
 use syn::Item;
@@ -9,13 +10,18 @@ use super::source::{SourceFile, has_attribute, is_test_fn};
 
 pub const RULE: Rule = Rule {
     name: "contract_tests_are_ignored",
-    fix: "Put a test against the real YouTube/yt-dlp in a `mod youtube_contract_tests` (the Anthropic \
-          one in `mod anthropic_contract_tests`) next to the adapter, and mark it `#[ignore]`. \
+    fix: "Put a test against the real YouTube/yt-dlp, Anthropic or OpenRouter in a \
+          `mod youtube_contract_tests`/`anthropic_contract_tests`/`openrouter_contract_tests` next \
+          to the adapter, and mark it `#[ignore]`. \
           `scripts/run-tests.sh --contract` runs exactly those; any other `#[ignore]`d test never runs.",
     convention: "Convention: doc/DEVELOPMENT.md (Contract tests)",
 };
 
-const CONTRACT_MODULES: [&str; 2] = ["youtube_contract_tests", "anthropic_contract_tests"];
+const CONTRACT_MODULES: [&str; 3] = [
+    "youtube_contract_tests",
+    "anthropic_contract_tests",
+    "openrouter_contract_tests",
+];
 
 pub fn violations(files: &[SourceFile]) -> Vec<Violation> {
     files
