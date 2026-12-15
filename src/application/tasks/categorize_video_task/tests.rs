@@ -2795,6 +2795,38 @@ fn it_should_put_the_whole_prompt_in_instructions_without_belongs_lines() {
     assert_eq!(question.criteria, None);
 }
 
+#[test]
+fn it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let category = prompted_category("Sicilian");
+    seed(&db, &video, &[&category]);
+    let preferences = decisions_preferences(Some("nace-ai/drex-max-v2"));
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            categorization: CategorizationSettings {
+                prompt: Some(CategorizationPrompt::new("Saved rubric without heading.").unwrap()),
+                ..preferences.categorization.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[("sicilian", Some(0.9))]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert!(question.instructions.contains("Saved rubric without heading."));
+    assert!(!question.instructions.contains("Rules:"));
+    assert_eq!(question.criteria, None);
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
