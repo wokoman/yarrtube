@@ -1,11 +1,19 @@
-use crate::domain::llm_server::{LlmChat, LlmModel, LlmReply, LlmServer};
+use crate::domain::llm_server::{LlmChat, LlmModel, LlmReply, LlmServer, LlmServerUnreachable};
+use anyhow::Context;
+use reqwest::StatusCode;
+use serde::Deserialize;
 use std::fmt;
 use std::time::Duration;
 
+/// A check is interactive (the "Test connection" button), so an API that
+/// doesn't answer fails it quickly.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+/// How much of an error body that isn't the API's JSON is kept.
+const ERROR_BODY_CHARS: usize = 300;
+/// How long connecting may take before the server counts as unreachable.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Where an OpenAI-compatible server is and the key to call it with.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct OpenAiConfig {
     /// Base URL with `/v1`, trailing slash trimmed.
@@ -14,11 +22,9 @@ pub struct OpenAiConfig {
 }
 
 /// Never printed: `Debug` shows `OpenAiApiKey(***)`.
-#[allow(dead_code)]
 #[derive(Clone)]
 pub struct OpenAiApiKey(String);
 
-#[allow(dead_code)]
 impl OpenAiApiKey {
     pub fn new(value: String) -> Self {
         Self(value)
@@ -51,30 +57,379 @@ impl OpenAiLlmServerRepository {
         }
     }
 
+    /// The server's models, sorted by name, with their context windows as
+    /// the server lists them.
     pub fn find(&self) -> anyhow::Result<LlmServer> {
+        let client = Self::client(self.check_timeout)?;
+        let response = self
+            .request(client.get(format!("{}/models", self.config.api_url)))
+            .send()
+            .map_err(Self::send_error)
+            .and_then(Self::check_status)?;
+        let page: ModelsPage = response
+            .json()
+            .context("/models didn't answer as an OpenAI-compatible server")?;
+        let mut models = page
+            .data
+            .into_iter()
+            .map(LlmModel::from)
+            .collect::<Vec<_>>();
+        models.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(LlmServer {
             version: None,
-            models: vec![],
+            models,
         })
     }
 
-    pub fn chat(&self, _chat: &LlmChat) -> anyhow::Result<LlmReply> {
-        Ok(LlmReply::refused("not implemented"))
+    /// What the model says to `chat`: `POST /chat/completions`. Errors
+    /// tagged `LlmServerUnreachable`: connect, 401, 402, 403, 404. Plain
+    /// errors: 408, 429, 5xx, an `error` in a 200. `LlmReply::refused*`:
+    /// other 400s, refusal, content filter, empty answer.
+    pub fn chat(&self, chat: &LlmChat) -> anyhow::Result<LlmReply> {
+        let client = Self::client(chat.timeout)?;
+        let response = self
+            .request(client.post(format!("{}/chat/completions", self.config.api_url)))
+            .json(&Self::completion_body(chat))
+            .send()
+            .map_err(Self::send_error)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Self::failed(status, &Self::api_error(response)?);
+        }
+        let response: ChatResponse = response
+            .json()
+            .context("/chat/completions didn't answer as an OpenAI-compatible server")?;
+        if let Some(error) = response.error {
+            let message = Self::error_message(&error);
+            return Err(Self::answered(StatusCode::OK, &message));
+        }
+        let Some(choice) = response.choices.unwrap_or_default().into_iter().next() else {
+            return Err(anyhow::anyhow!(
+                "OpenAI-compatible server answered without choices"
+            ));
+        };
+        Ok(Self::reply(choice, response.usage.unwrap_or_default()))
     }
 
-    #[allow(dead_code)]
-    fn completion_body(_chat: &LlmChat) -> serde_json::Value {
-        serde_json::Value::Null
+    /// What the model answered: stopped at the limit on `length`, refused on
+    /// `content_filter`, a refusal, or an empty answer.
+    fn reply(choice: Choice, usage: Usage) -> LlmReply {
+        let finish_reason = choice.finish_reason.as_deref();
+        let refusal = choice.message.refusal.filter(|refusal| !refusal.is_empty());
+        let content = choice.message.content.unwrap_or_default();
+        let thinking = choice
+            .message
+            .reasoning_content
+            .or(choice.message.reasoning)
+            .unwrap_or_default();
+        let refused = |reason: String| LlmReply {
+            content: String::new(),
+            thinking: thinking.clone(),
+            input_tokens: usage.prompt_tokens,
+            output_tokens: usage.completion_tokens,
+            stopped_at_limit: false,
+            refusal: Some(reason),
+            exceeded_context: false,
+        };
+        if finish_reason == Some("length") {
+            return LlmReply {
+                content,
+                thinking,
+                input_tokens: usage.prompt_tokens,
+                output_tokens: usage.completion_tokens,
+                stopped_at_limit: true,
+                refusal: None,
+                exceeded_context: false,
+            };
+        }
+        if let Some(refusal) = refusal {
+            return refused(refusal);
+        }
+        if finish_reason == Some("content_filter") {
+            return refused("the answer was filtered by content_filter".to_string());
+        }
+        if content.trim().is_empty() {
+            return refused("the answer is empty".to_string());
+        }
+        LlmReply {
+            content,
+            thinking,
+            input_tokens: usage.prompt_tokens,
+            output_tokens: usage.completion_tokens,
+            stopped_at_limit: false,
+            refusal: None,
+            exceeded_context: false,
+        }
+    }
+
+    /// The request body: model, system and user messages, output cap, effort
+    /// as `reasoning_effort`, no temperature or context length, and the
+    /// answer's schema as a strict `json_schema` response format.
+    fn completion_body(chat: &LlmChat) -> serde_json::Value {
+        let mut body = serde_json::json!({
+            "model": chat.model,
+            "messages": [
+                {"role": "system", "content": chat.system},
+                {"role": "user", "content": chat.user},
+            ],
+            "max_completion_tokens": chat.max_output_tokens,
+            "reasoning_effort": chat.effort.as_str(),
+            "stream": false,
+        });
+        if let Some(schema) = &chat.format {
+            body["response_format"] = serde_json::json!({
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "answer",
+                    "strict": true,
+                    "schema": Self::closed(schema),
+                },
+            });
+        }
+        body
+    }
+
+    /// `schema` with `additionalProperties: false` on every object, which
+    /// strict structured output requires.
+    fn closed(schema: &serde_json::Value) -> serde_json::Value {
+        match schema {
+            serde_json::Value::Object(fields) => {
+                let open = fields.get("type").and_then(serde_json::Value::as_str) == Some("object")
+                    && !fields.contains_key("additionalProperties");
+                let closing = open.then(|| {
+                    (
+                        "additionalProperties".to_string(),
+                        serde_json::Value::Bool(false),
+                    )
+                });
+                serde_json::Value::Object(
+                    fields
+                        .iter()
+                        .map(|(key, value)| (key.clone(), Self::closed(value)))
+                        .chain(closing)
+                        .collect(),
+                )
+            }
+            serde_json::Value::Array(items) => items.iter().map(Self::closed).collect(),
+            other => other.clone(),
+        }
+    }
+
+    /// `request` with the bearer token, when a key is configured.
+    fn request(
+        &self,
+        request: reqwest::blocking::RequestBuilder,
+    ) -> reqwest::blocking::RequestBuilder {
+        match &self.config.api_key {
+            Some(key) => request.header("authorization", format!("Bearer {}", key.as_str())),
+            None => request,
+        }
+    }
+
+    /// `response` when it succeeded; else an error, unavailable for a
+    /// rejected key or an unknown endpoint.
+    fn check_status(
+        response: reqwest::blocking::Response,
+    ) -> anyhow::Result<reqwest::blocking::Response> {
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let message = Self::api_error(response)?.message;
+        Err(match status {
+            StatusCode::UNAUTHORIZED
+            | StatusCode::PAYMENT_REQUIRED
+            | StatusCode::FORBIDDEN
+            | StatusCode::NOT_FOUND => Self::unavailable(status, &message),
+            _ => Self::answered(status, &message),
+        })
+    }
+
+    /// A call the server answered `status` with `error`: unavailable for a
+    /// rejected key, spent credit or unknown endpoint; refused (too long
+    /// when the context length is exceeded) for a bad request; else a server
+    /// fault.
+    fn failed(status: StatusCode, error: &ApiError) -> anyhow::Result<LlmReply> {
+        let message = error.message.as_str();
+        match status {
+            StatusCode::BAD_REQUEST if error.exceeded_context => {
+                Ok(LlmReply::refused_as_too_long(message))
+            }
+            StatusCode::BAD_REQUEST => Ok(LlmReply::refused(message)),
+            StatusCode::UNAUTHORIZED
+            | StatusCode::PAYMENT_REQUIRED
+            | StatusCode::FORBIDDEN
+            | StatusCode::NOT_FOUND => Err(Self::unavailable(status, message)),
+            _ => Err(Self::answered(status, message)),
+        }
+    }
+
+    /// `error`, tagged `LlmServerUnreachable` when it is a connect error.
+    fn send_error(error: reqwest::Error) -> anyhow::Error {
+        let connect = error.is_connect();
+        let error = anyhow::Error::new(error);
+        if connect {
+            error.context(LlmServerUnreachable)
+        } else {
+            error
+        }
+    }
+
+    /// The server answering `status` with `message`, as unavailable.
+    fn unavailable(status: StatusCode, message: &str) -> anyhow::Error {
+        Self::answered(status, message).context(LlmServerUnreachable)
+    }
+
+    fn answered(status: StatusCode, message: &str) -> anyhow::Error {
+        anyhow::anyhow!("OpenAI-compatible server answered {status}: {message}")
+    }
+
+    /// The server's error body, or the start of a body that isn't one (e.g. a
+    /// proxy's page) as its message.
+    fn api_error(response: reqwest::blocking::Response) -> anyhow::Result<ApiError> {
+        let body = response.text()?;
+        Ok(Self::parse_error_body(&body))
+    }
+
+    fn parse_error_body(body: &str) -> ApiError {
+        let exceeded_context = body.to_lowercase().contains("context_length_exceeded");
+        let message = serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .and_then(|value| value.get("error").map(Self::error_message))
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| body.chars().take(ERROR_BODY_CHARS).collect());
+        ApiError {
+            message,
+            exceeded_context,
+        }
+    }
+
+    /// A human message from an error value, whichever shape it has.
+    fn error_message(error: &serde_json::Value) -> String {
+        match error {
+            serde_json::Value::String(message) => message.clone(),
+            serde_json::Value::Object(fields) => fields
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| error.to_string()),
+            other => other.to_string(),
+        }
+    }
+
+    /// A fresh client per call, as for Ollama.
+    fn client(timeout: Duration) -> anyhow::Result<reqwest::blocking::Client> {
+        Ok(reqwest::blocking::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(timeout)
+            .build()?)
     }
 }
 
-#[allow(dead_code)]
-fn listed_model(name: String) -> LlmModel {
-    LlmModel {
-        name,
-        display_name: None,
-        size_bytes: None,
-        thinking: false,
-        context_window: None,
+#[derive(Deserialize)]
+struct ModelsPage {
+    data: Vec<ListedModel>,
+}
+
+#[derive(Deserialize)]
+struct ListedModel {
+    id: String,
+    max_input_tokens: Option<u32>,
+    context_length: Option<u32>,
+}
+
+impl From<ListedModel> for LlmModel {
+    fn from(model: ListedModel) -> Self {
+        Self {
+            name: model.id,
+            display_name: None,
+            size_bytes: None,
+            thinking: false,
+            context_window: model.max_input_tokens.or(model.context_length),
+        }
+    }
+}
+
+/// What the server said was wrong with a call.
+struct ApiError {
+    message: String,
+    exceeded_context: bool,
+}
+
+#[derive(Deserialize)]
+struct ChatResponse {
+    choices: Option<Vec<Choice>>,
+    usage: Option<Usage>,
+    error: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct Choice {
+    #[serde(default)]
+    message: Message,
+    finish_reason: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct Message {
+    content: Option<String>,
+    refusal: Option<String>,
+    reasoning_content: Option<String>,
+    reasoning: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct Usage {
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    completion_tokens: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::llm_server::{Effort, MIN_CHAT_TIMEOUT};
+
+    const ANSWER: &str = r#"{"choices":[{"message":{"content":"Three games."},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":120}}"#;
+
+    #[test]
+    fn it_should_send_the_key_as_a_bearer_token() {
+        let mut server = mockito::Server::new();
+        let completion = server
+            .mock("POST", "/v1/chat/completions")
+            .match_header("authorization", "Bearer sk-test")
+            .with_body(ANSWER)
+            .create();
+
+        let result = repository(&server).chat(&chat());
+
+        assert_eq!(
+            result.map(|reply| reply.content).map_err(|e| e.to_string()),
+            Ok("Three games.".to_string())
+        );
+        completion.assert();
+    }
+
+    fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
+        OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: format!("{}/v1", server.url()),
+            api_key: Some(OpenAiApiKey::new("sk-test".to_string())),
+        })
+    }
+
+    fn chat() -> LlmChat {
+        LlmChat {
+            model: "deepseek-v4.1-flash".to_string(),
+            system: "Be brief.".to_string(),
+            user: "Title: Sicilian".to_string(),
+            context_length: 12288,
+            temperature: 0.3,
+            thinking: false,
+            effort: Effort::Medium,
+            max_output_tokens: 16000,
+            format: None,
+            timeout: MIN_CHAT_TIMEOUT,
+        }
     }
 }
