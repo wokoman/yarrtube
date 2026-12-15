@@ -297,17 +297,31 @@ impl OpenAiLlmServerRepository {
     }
 
     fn parse_error_body(body: &str) -> ApiError {
-        let exceeded_context = body.to_lowercase().contains("context_length_exceeded");
-        let message = serde_json::from_str::<ErrorResponse>(body)
+        let raw_message = || body.chars().take(ERROR_BODY_CHARS).collect::<String>();
+        match serde_json::from_str::<ErrorResponse>(body)
             .map(|response| response.error)
             .or_else(|_| serde_json::from_str::<ErrorBody>(body))
-            .map(ErrorBody::into_message)
-            .ok()
-            .filter(|message| !message.is_empty())
-            .unwrap_or_else(|| body.chars().take(ERROR_BODY_CHARS).collect());
-        ApiError {
-            message,
-            exceeded_context,
+        {
+            Ok(error) => {
+                let exceeded_context = error.exceeded_context();
+                let message = error.into_message();
+                ApiError {
+                    message: if message.is_empty() {
+                        raw_message()
+                    } else {
+                        message
+                    },
+                    exceeded_context,
+                }
+            }
+            Err(_) => {
+                let message = raw_message();
+                let exceeded_context = message.contains("maximum context length");
+                ApiError {
+                    message,
+                    exceeded_context,
+                }
+            }
         }
     }
 
@@ -375,6 +389,18 @@ enum ErrorBody {
 }
 
 impl ErrorBody {
+    fn exceeded_context(&self) -> bool {
+        match self {
+            Self::Text(message) => message.contains("maximum context length"),
+            Self::Object { message, code } => {
+                code.as_ref().and_then(serde_json::Value::as_str) == Some("context_length_exceeded")
+                    || message
+                        .as_deref()
+                        .is_some_and(|message| message.contains("maximum context length"))
+            }
+        }
+    }
+
     fn into_message(self) -> String {
         match self {
             Self::Text(message) => message,
@@ -704,6 +730,25 @@ mod tests {
         assert_eq!(
             repository(&server).chat(&chat()).unwrap(),
             LlmReply::refused_as_too_long("This model's maximum context length is 32768 tokens")
+        );
+    }
+
+    #[test]
+    fn it_should_report_a_vllm_context_length_error_as_refused_as_too_long() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(400)
+            .with_body(
+                r#"{"object":"error","message":"This model's maximum context length is 32768 tokens. However, you requested 40000 tokens.","type":"BadRequestError","param":null,"code":400}"#,
+            )
+            .create();
+
+        assert_eq!(
+            repository(&server).chat(&chat()).unwrap(),
+            LlmReply::refused_as_too_long(
+                "This model's maximum context length is 32768 tokens. However, you requested 40000 tokens."
+            )
         );
     }
 
