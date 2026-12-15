@@ -15,8 +15,8 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 
 ## 2. Behaviour (TDD)
 
-- [ ] 2.1 `it_should_list_openai_models_sorted_by_name`: 200, `deepseek-v4.1-flash` (163840) before `glm-5.3-flash` (1048576).
-- [ ] 2.2 `it_should_answer_404_when_openai_isnt_configured`: `The OpenAI-compatible server isn't configured: set YARRTUBE_OPENAI_API_URL`.
+- [x] 2.1 `it_should_list_openai_models_sorted_by_name`: 200, `deepseek-v4.1-flash` (163840) before `glm-5.3-flash` (1048576).
+- [x] 2.2 `it_should_answer_404_when_openai_isnt_configured`: `The OpenAI-compatible server isn't configured: set YARRTUBE_OPENAI_API_URL`.
 - [ ] 2.3 `it_should_answer_502_when_openai_cant_be_reached`: message starts `Could not reach the OpenAI-compatible server: `.
 - [ ] 2.4 `it_should_read_the_openai_defaults_and_availability`: three models `null`, efforts `low`, `openai_available` reflects the URL.
 - [ ] 2.5 `it_should_save_the_openai_provider_and_settings`: saved and returned; Ollama and Anthropic settings unchanged.

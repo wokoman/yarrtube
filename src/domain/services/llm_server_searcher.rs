@@ -20,8 +20,9 @@ impl LlmServerSearcher {
 }
 
 pub trait LlmServerSearcherApi: Send + Sync {
-    /// The provider behind `connection` with its models: Ollama's sorted by
-    /// name, Anthropic's as listed, newest first. `NotConfigured` for
+    /// The provider behind `connection` with its models: Ollama's and the
+    /// OpenAI-compatible server's sorted by name, Anthropic's as listed,
+    /// newest first. `NotConfigured` for
     /// Anthropic without a key, `Unreachable` when it doesn't answer as the
     /// provider does.
     fn get(&self, connection: LlmConnection) -> Result<LlmServer, ReadLlmServerError>;
@@ -46,7 +47,7 @@ impl LlmServerSearcherApi for LlmServerSearcher {
         Ok(match connection {
             LlmConnection::Ollama(_) => Self::sorted_by_name(server),
             LlmConnection::Anthropic => server,
-            LlmConnection::OpenAi => server,
+            LlmConnection::OpenAi => Self::sorted_by_name(server),
         })
     }
 }

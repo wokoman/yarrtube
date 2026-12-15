@@ -2,7 +2,7 @@ use super::*;
 use crate::domain::llm_server::{LlmModel, LlmServer};
 use crate::domain::preferences::ProviderAvailability;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
-use dto::{AnthropicModelResponse, OllamaModelResponse};
+use dto::{AnthropicModelResponse, OllamaModelResponse, OpenAiModelResponse};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -196,6 +196,63 @@ async fn it_should_answer_502_when_anthropic_cant_be_reached() {
     );
 }
 
+#[tokio::test]
+async fn it_should_list_openai_models_sorted_by_name() {
+    let repository = Arc::new(FakeLlmServerRepository::new(LlmServer {
+        version: None,
+        models: vec![
+            openai_model("glm-5.3-flash", Some(1_048_576)),
+            openai_model("deepseek-v4.1-flash", Some(163_840)),
+        ],
+    }));
+    let llm_server_searcher = LlmServerSearcher::new(
+        repository,
+        ProviderAvailability {
+            anthropic: false,
+            openai: true,
+        },
+    );
+
+    let response = openai(llm_server_searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(OpenAiResponse {
+            models: vec![
+                OpenAiModelResponse {
+                    name: "deepseek-v4.1-flash".to_string(),
+                    context_window: Some(163_840),
+                },
+                OpenAiModelResponse {
+                    name: "glm-5.3-flash".to_string(),
+                    context_window: Some(1_048_576),
+                },
+            ],
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_answer_404_when_openai_isnt_configured() {
+    let llm_server_searcher = LlmServerSearcher::new(
+        Arc::new(FakeLlmServerRepository::new(LlmServer {
+            version: None,
+            models: vec![openai_model("deepseek-v4.1-flash", Some(163_840))],
+        })),
+        ProviderAvailability::default(),
+    );
+
+    let response = openai(llm_server_searcher).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "The OpenAI-compatible server isn't configured: set YARRTUBE_OPENAI_API_URL"
+        ))
+    );
+}
+
 async fn get(
     llm_server_searcher: LlmServerSearcher,
     query: OllamaQuery,
@@ -225,6 +282,22 @@ async fn anthropic(llm_server_searcher: LlmServerSearcher) -> Result<AnthropicRe
     get_anthropic(State(llm_server_searcher))
         .await
         .map(|Json(response)| response)
+}
+
+async fn openai(llm_server_searcher: LlmServerSearcher) -> Result<OpenAiResponse, ApiError> {
+    get_openai(State(llm_server_searcher))
+        .await
+        .map(|Json(response)| response)
+}
+
+fn openai_model(name: &str, context_window: Option<u32>) -> LlmModel {
+    LlmModel {
+        name: name.to_string(),
+        display_name: None,
+        size_bytes: None,
+        thinking: false,
+        context_window,
+    }
 }
 
 fn anthropic_model(name: &str, display_name: &str) -> LlmModel {
