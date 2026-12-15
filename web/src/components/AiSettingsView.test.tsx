@@ -168,6 +168,34 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     ])
   })
 
+  it('lists OpenAI-compatible models with a Pick a model placeholder and marks a retired one (not available)', async () => {
+    mockApi({
+      'GET /api/preferences': onOpenAi({
+        openai_summaries_model: 'deepseek-v4-flash',
+      }),
+      'GET /api/llm/openai': anOpenAiServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const summaries = await screen.findByRole('combobox', { name: 'Model' })
+    expect(optionTexts(summaries)).toEqual([
+      'deepseek-v4.1-flash',
+      'glm-5.3-flash',
+      'deepseek-v4-flash (not available)',
+    ])
+    expect(summaries).toHaveValue('deepseek-v4-flash')
+    expect(optionTexts(screen.getByRole('combobox', { name: 'Categorization model' }))).toEqual([
+      'Pick a model',
+      'deepseek-v4.1-flash',
+      'glm-5.3-flash',
+    ])
+    expect(optionTexts(screen.getByRole('combobox', { name: 'Tagging model' }))).toEqual([
+      'Pick a model',
+      'deepseek-v4.1-flash',
+      'glm-5.3-flash',
+    ])
+  })
+
     it('hides the provider choice without an Anthropic key', async () => {
     mockApi({ 'GET /api/preferences': aPreferences({ anthropic_available: false }) })
     renderWithProviders(<AiSettingsView />)
@@ -1116,6 +1144,19 @@ function aiOn() {
     ai_enabled: true,
     ollama_url: 'http://mac.local:11434',
     summaries_enabled: true,
+  })
+}
+
+
+/** AI with summaries and categorization on, running on OpenAI-compatible. */
+function onOpenAi(overrides: Partial<Preferences> = {}): Preferences {
+  return aPreferences({
+    ai_enabled: true,
+    ai_provider: 'openai',
+    openai_available: true,
+    summaries_enabled: true,
+    categorization_enabled: true,
+    ...overrides,
   })
 }
 
