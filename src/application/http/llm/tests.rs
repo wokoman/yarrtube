@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::decision_engine::{DecisionModel, DecisionServer};
+use crate::domain::decision_engine::DecisionModel;
 use crate::domain::llm_server::{LlmModel, LlmServer};
 use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
