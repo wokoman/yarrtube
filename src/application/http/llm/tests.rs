@@ -235,6 +235,21 @@ async fn it_should_answer_404_when_openrouter_isnt_configured() {
     );
 }
 
+#[tokio::test]
+async fn it_should_answer_502_when_openrouter_cant_be_reached() {
+    let searcher = DecisionModelSearcher::new(Arc::new(FakeDecisionRepository::failing()), true);
+
+    let response = openrouter(searcher).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "Could not reach OpenRouter: connection refused"
+        ))
+    );
+}
+
 async fn get(
     llm_server_searcher: LlmServerSearcher,
     query: OllamaQuery,
