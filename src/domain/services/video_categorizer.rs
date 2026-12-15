@@ -737,7 +737,7 @@ impl VideoCategorizer {
         info!(
             video_id = %video.id,
             category = %category.name.as_str(),
-            verdict = %match verdict.verdict { Verdict::Yes => "yes", Verdict::No => "no", Verdict::Failed => "failed" },
+            verdict = %verdict.verdict.as_str(),
             probability,
             "video categorized"
         );

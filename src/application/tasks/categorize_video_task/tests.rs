@@ -3155,7 +3155,7 @@ fn it_should_log_the_decision_verdict_with_its_probability() {
     assert!(call.contains("duration_seconds="));
     assert!(verdict.starts_with("INFO video categorized"));
     assert!(verdict.contains(&format!("video_id={}", video.id)));
-    assert!(verdict.contains("verdict=yes"));
+    assert!(verdict.contains("verdict=YES"));
     assert!(verdict.contains("probability=0.97"));
 }
 
