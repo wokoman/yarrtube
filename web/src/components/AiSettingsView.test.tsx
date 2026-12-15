@@ -1106,6 +1106,27 @@ describe('AiSettingsView', () => {
     expect(card.queryByRole('switch', { name: 'Categorization thinking' })).not.toBeInTheDocument()
   })
 
+  it('it shows the daemon message when saving decisions without a model', async () => {
+    const saved = onDecisions({
+      categorization_engine: 'chat',
+      openrouter_categorization_model: null,
+    })
+    mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer(),
+      'PATCH /api/preferences': { status: 400, error: 'Pick a decision model' },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'Decision model' }))
+    await screen.findByRole('combobox', { name: 'Categorization model' })
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pick a decision model')
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
