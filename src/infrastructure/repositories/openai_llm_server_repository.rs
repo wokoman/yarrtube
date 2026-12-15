@@ -686,6 +686,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_another_bad_request_as_refused() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(400)
+            .with_body(
+                r#"{"error":{"message":"response_format json_schema is not supported","type":"invalid_request_error"}}"#,
+            )
+            .create();
+
+        assert_eq!(
+            repository(&server).chat(&chat()).unwrap(),
+            LlmReply::refused("response_format json_schema is not supported")
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
