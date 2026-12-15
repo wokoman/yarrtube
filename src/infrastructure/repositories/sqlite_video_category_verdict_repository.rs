@@ -552,6 +552,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_read_only_verdicts_with_a_probability() {
+        let db = TestDatabase::new();
+        let repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+        let decision = decision_verdict("rec1", "chess", Verdict::Yes, 0.97);
+        let chat = ai_verdict("rec2", "chess", Verdict::Yes);
+        let failed = ai_verdict("rec3", "chess", Verdict::Failed);
+        let user = user_verdict("rec4", "chess", Verdict::No);
+        [&decision, &chat, &failed, &user]
+            .iter()
+            .for_each(|verdict| repository.save(verdict).unwrap());
+
+        let found = repository.find_with_probability();
+
+        assert_eq!(found.map_err(|e| e.to_string()), Ok(vec![decision]));
+    }
+
     fn ai_verdict(video: &str, category: &str, verdict: Verdict) -> VideoCategoryVerdict {
         VideoCategoryVerdict {
             video_id: video_id(video),
