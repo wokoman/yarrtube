@@ -3052,6 +3052,49 @@ fn it_should_give_up_on_the_eleventh_failed_decision_categorization() {
     );
 }
 
+#[test]
+fn it_should_wait_when_openrouter_is_unavailable_for_categorization() {
+    for decide_unavailable in [false, true] {
+        let db = TestDatabase::new();
+        let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+        let video_repository = SqliteVideoRepository::new(db.database());
+        let video = summarized_video();
+        seed(&db, &video, &[&prompted_category("Tech")]);
+        save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+        let llm = llm_replying(vec![]);
+        let decision = Arc::new(match decide_unavailable {
+            false => FakeDecisionRepository::unreachable(),
+            true => FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+                .with_replies(vec![Err(unavailable_error())]),
+        });
+        let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+        let result = run(&task, &video);
+
+        assert_eq!(
+            result,
+            Ok(TaskOutcome::RunAgainAt {
+                run_at: later() + chrono::Duration::hours(6),
+                reason: match decide_unavailable {
+                    false => "the decision engine is unavailable: connection refused".to_string(),
+                    true => "the decision engine is unavailable: OpenRouter rejected the key"
+                        .to_string(),
+                },
+            })
+        );
+        assert_eq!(decision.find_calls(), 1);
+        assert_eq!(decision.requests().len(), usize::from(decide_unavailable));
+        assert_eq!(llm.chats(), vec![]);
+        assert_eq!(
+            verdict_repository
+                .find_many(std::slice::from_ref(&video.id))
+                .unwrap(),
+            vec![]
+        );
+        assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+    }
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
