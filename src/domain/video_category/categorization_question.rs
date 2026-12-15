@@ -117,10 +117,8 @@ impl CategorizationQuestion {
     /// in `instructions`, `Belongs:` / `Does not belong:` lines in `criteria`.
     pub fn decision_request(&self, call: &CategorizationCall) -> DecisionRequest {
         let prompt = call.prompt.as_str();
-        let (rules, has_rules_heading) = match rules_section(prompt) {
-            Some(rules) => (rules, true),
-            None => (prompt.trim(), false),
-        };
+        let (rules, has_rules_heading) =
+            rules_section(prompt).map_or_else(|| (prompt.trim(), false), |rules| (rules, true));
         let mut used_keys: BTreeSet<String> = BTreeSet::new();
         let questions = self
             .categories

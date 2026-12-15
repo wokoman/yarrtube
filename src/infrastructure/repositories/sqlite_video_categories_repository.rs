@@ -85,7 +85,7 @@ impl SqliteVideoCategoriesRepository {
             ))
             .context("failed to prepare find many video categories")?;
         stmt.query_map(
-            params_from_iter(ids.iter().map(|id| id.as_str())),
+            params_from_iter(ids.iter().map(VideoId::as_str)),
             Self::read_row,
         )
         .inspect_err(|e| tracing::error!(error = %e, "failed to find video categories"))
