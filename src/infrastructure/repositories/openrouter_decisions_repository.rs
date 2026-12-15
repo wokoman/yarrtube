@@ -162,6 +162,13 @@ impl OpenRouterDecisionsRepository {
             _ => error,
         }
     }
+
+    #[cfg(test)]
+    pub fn with_call_timeout(mut self, timeout: Duration) -> Self {
+        self.call_timeout = timeout;
+        self
+    }
+
 }
 
 impl DecisionRepository for OpenRouterDecisionsRepository {
@@ -627,6 +634,41 @@ mod tests {
             .unwrap_err();
 
         assert!(error.is::<DecisionCallRejected>(), "{error:#}");
+    }
+
+    #[test]
+    fn it_should_report_a_timeout_or_dropped_request_as_rejected() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                thread::sleep(Duration::from_millis(500));
+                drop(stream);
+            }
+        });
+        let repo = OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: format!("http://{addr}"),
+            api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
+        }))
+        .with_call_timeout(Duration::from_millis(100));
+        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        handle.join().unwrap();
+        assert!(error.is::<DecisionCallRejected>(), "timeout: {error:#}");
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                drop(stream);
+            }
+        });
+        let repo = OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: format!("http://{addr}"),
+            api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
+        }));
+        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        handle.join().unwrap();
+        assert!(error.is::<DecisionCallRejected>(), "dropped: {error:#}");
     }
 
 }
