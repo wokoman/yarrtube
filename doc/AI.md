@@ -21,6 +21,8 @@ Pick a provider:
   hardware.
 - **Anthropic**: runs on Anthropic's servers, billed to your API key. Fast,
   and better answers, but each video costs a little.
+- **OpenAI-compatible**: any server with an OpenAI-compatible API, such as
+  OpenRouter, vLLM, LM Studio or LiteLLM. Works with or without an API key.
 
 ### Ollama
 
@@ -34,6 +36,27 @@ Pick a provider:
 
 Set `YARRTUBE_ANTHROPIC_API_KEY` (see [Installation](INSTALLATION.md)). The
 key is never stored, returned or logged.
+
+### OpenAI-compatible
+
+Set `YARRTUBE_OPENAI_API_URL` to the server's base URL including `/v1`, e.g.
+`https://openrouter.ai/api/v1` or `http://192.168.1.10:1234/v1`, and set
+`YARRTUBE_OPENAI_API_KEY` when the server needs one (see
+[Installation](INSTALLATION.md)). Neither is stored, returned or logged.
+There is no default model: pick one in **Settings → AI → Test connection**
+for each feature that is on.
+
+Requests map like this:
+
+- **Provider unavailable**: no URL, no saved model, a model the server no
+  longer lists, a connection failure, or HTTP 401/402/403/404. The step waits
+  and retries in 6 hours without spending an attempt.
+- **Refused by the server or model**: HTTP 400 (including an unsupported
+  `json_schema` response format, or `context_length_exceeded`), a refusal,
+  `content_filter` or an empty answer. The attempt fails under the normal
+  retry schedule.
+- **Server fault**: HTTP 408/429/5xx or an `error` in a 200 response. A
+  later sync tries again.
 
 ### Turn it on
 
@@ -76,9 +99,10 @@ moods so far and the topics in use. The
 [prompt](../prompts/tagging/v1.md) is not editable.
 
 **Settings → AI → Tagging** turns it off (`tagging_enabled`) and picks the
-model (`tagging_model`, or `anthropic_tagging_model`), Ollama's context
-length (`tagging_context_length`, 8192 by default) or Anthropic's effort
-(`anthropic_tagging_effort`).
+model (`tagging_model`, `anthropic_tagging_model` or `openai_tagging_model`),
+Ollama's context length (`tagging_context_length`, 8192 by default) or
+Anthropic's or the OpenAI-compatible server's effort
+(`anthropic_tagging_effort`, `openai_tagging_effort`).
 
 A video is tagged once it is downloaded, if its source shows on the home and
 it is unwatched or published in the past 90 days. When tagging becomes
@@ -109,6 +133,8 @@ From my own tests:
 - **No Anthropic option in Settings → AI**: yarrtube isn't reading
   `YARRTUBE_ANTHROPIC_API_KEY`. Check it's set on the container and restart
   it.
+- **No OpenAI-compatible option in Settings → AI**: yarrtube isn't reading
+  `YARRTUBE_OPENAI_API_URL`. Check it's set on the container and restart it.
 - **No summary**: check the video has subtitles, that its channel or
   playlist has **Summarize videos** ticked, and use **Test connection**.
 - **Ollama errors**: check the **Ollama URL** is reachable from yarrtube and
