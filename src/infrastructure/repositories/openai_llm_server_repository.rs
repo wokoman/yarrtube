@@ -98,7 +98,7 @@ impl OpenAiLlmServerRepository {
             .json()
             .context("/chat/completions didn't answer as an OpenAI-compatible server")?;
         if let Some(error) = response.error {
-            let message = Self::error_message(&error);
+            let message = error.into_message();
             return Err(Self::answered(StatusCode::OK, &message));
         }
         let Some(choice) = response.choices.unwrap_or_default().into_iter().next() else {
@@ -298,26 +298,16 @@ impl OpenAiLlmServerRepository {
 
     fn parse_error_body(body: &str) -> ApiError {
         let exceeded_context = body.to_lowercase().contains("context_length_exceeded");
-        let message = serde_json::from_str::<serde_json::Value>(body)
+        let message = serde_json::from_str::<ErrorResponse>(body)
+            .map(|response| response.error)
+            .or_else(|_| serde_json::from_str::<ErrorBody>(body))
+            .map(ErrorBody::into_message)
             .ok()
-            .and_then(|value| value.get("error").map(Self::error_message))
             .filter(|message| !message.is_empty())
             .unwrap_or_else(|| body.chars().take(ERROR_BODY_CHARS).collect());
         ApiError {
             message,
             exceeded_context,
-        }
-    }
-
-    /// A human message from an error value, whichever shape it has.
-    fn error_message(error: &serde_json::Value) -> String {
-        match error {
-            serde_json::Value::String(message) => message.clone(),
-            serde_json::Value::Object(fields) => fields
-                .get("message")
-                .and_then(serde_json::Value::as_str)
-                .map_or_else(|| error.to_string(), str::to_string),
-            other => other.to_string(),
         }
     }
 
@@ -364,7 +354,35 @@ struct ApiError {
 struct ChatResponse {
     choices: Option<Vec<Choice>>,
     usage: Option<Usage>,
-    error: Option<serde_json::Value>,
+    error: Option<ErrorBody>,
+}
+
+#[derive(Deserialize)]
+struct ErrorResponse {
+    error: ErrorBody,
+}
+
+/// The error value a server answers with: a plain message or an object with
+/// an optional message and code.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ErrorBody {
+    Text(String),
+    Object {
+        message: Option<String>,
+        code: Option<serde_json::Value>,
+    },
+}
+
+impl ErrorBody {
+    fn into_message(self) -> String {
+        match self {
+            Self::Text(message) => message,
+            Self::Object { message, code } => {
+                message.unwrap_or_else(|| code.map_or_else(String::new, |code| code.to_string()))
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
