@@ -1657,7 +1657,7 @@ async fn it_should_reject_the_anthropic_provider_without_a_key() {
 }
 
 #[tokio::test]
-async fn it_should_reject_an_unknown_provider() {
+async fn it_should_reject_an_unknown_provider_naming_openai() {
     let request = UpdatePreferencesRequest {
         ai_provider: Some("gemini".to_string()),
         ..UpdatePreferencesRequest::default()
