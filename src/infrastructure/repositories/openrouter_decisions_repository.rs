@@ -60,14 +60,20 @@ impl OpenRouterConfig {
 pub struct OpenRouterDecisionsRepository {
     /// `None` without `YARRTUBE_OPENROUTER_API_KEY`: unavailable.
     config: Option<OpenRouterConfig>,
+    /// Built once and reused so calls share its connection pool.
+    client: Result<reqwest::blocking::Client, reqwest::Error>,
     check_timeout: Duration,
     call_timeout: Duration,
 }
 
 impl OpenRouterDecisionsRepository {
     pub fn new(config: Option<OpenRouterConfig>) -> Self {
+        let client = reqwest::blocking::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build();
         Self {
             config,
+            client,
             check_timeout: CHECK_TIMEOUT,
             call_timeout: CALL_TIMEOUT,
         }
@@ -87,6 +93,14 @@ impl OpenRouterDecisionsRepository {
         })
     }
 
+    /// The adapter's pooled HTTP client.
+    fn client(&self) -> anyhow::Result<&reqwest::blocking::Client> {
+        self.client.as_ref().map_err(|error| {
+            anyhow::anyhow!("OpenRouter's HTTP client didn't build: {error}")
+                .context(DecisionEngineUnavailable)
+        })
+    }
+
     /// The API's model list request.
     fn models_request(
         &self,
@@ -96,6 +110,7 @@ impl OpenRouterDecisionsRepository {
         client
             .get(format!("{}/models", config.base_url()))
             .query(&[("output_modalities", "decisions")])
+            .timeout(self.check_timeout)
             .bearer_auth(config.api_key.as_str())
     }
 
@@ -120,14 +135,6 @@ impl OpenRouterDecisionsRepository {
                 })
                 .collect(),
         }
-    }
-
-    /// A fresh client per call, as for Anthropic.
-    fn client(timeout: Duration) -> anyhow::Result<reqwest::blocking::Client> {
-        Ok(reqwest::blocking::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(timeout)
-            .build()?)
     }
 
     /// `error`, tagged `DecisionEngineUnavailable` when it is a connect error
@@ -173,9 +180,9 @@ impl OpenRouterDecisionsRepository {
 impl DecisionRepository for OpenRouterDecisionsRepository {
     fn find(&self) -> anyhow::Result<DecisionServer> {
         let config = self.configured()?;
-        let client = Self::client(self.check_timeout)?;
+        let client = self.client()?;
         let response = self
-            .models_request(&client, config)
+            .models_request(client, config)
             .send()
             .map_err(|error| {
                 let error = anyhow::Error::new(error);
@@ -205,9 +212,10 @@ impl DecisionRepository for OpenRouterDecisionsRepository {
 
     fn decide(&self, request: &DecisionRequest) -> anyhow::Result<DecisionReply> {
         let config = self.configured()?;
-        let client = Self::client(self.call_timeout)?;
+        let client = self.client()?;
         let response = client
             .post(format!("{}/decisions", config.base_url()))
+            .timeout(self.call_timeout)
             .bearer_auth(config.api_key.as_str())
             .json(&Self::decision_body(request))
             .send()
