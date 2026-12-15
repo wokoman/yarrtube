@@ -571,4 +571,30 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_a_rejected_key_unknown_model_or_no_credit_as_unavailable() {
+        let cases = [
+            (401, "Invalid API key"),
+            (403, "Forbidden"),
+            (404, "Unknown model"),
+            (402, "Payment required"),
+            (400, "Insufficient credits"),
+            (429, "Monthly spend limit reached"),
+        ];
+        for (status, message) in cases {
+            let mut server = mockito::Server::new();
+            let _decisions = server
+                .mock("POST", "/decisions")
+                .with_status(status)
+                .with_body(error_body(message))
+                .create();
+
+            let error = repository(&server)
+                .decide(&request(vec![question("tech", None)]))
+                .unwrap_err();
+
+            assert!(error.is::<DecisionEngineUnavailable>(), "{status}: {error:#}");
+        }
+    }
+
 }
