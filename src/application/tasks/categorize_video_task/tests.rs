@@ -363,6 +363,14 @@ fn it_should_categorize_from_the_details_when_the_subtitle_retries_gave_up() {
 
     assert_eq!(result, Ok(TaskOutcome::Done));
     assert_eq!(asked_categories(&llm), vec![vec!["Sicilian"]]);
+    let chat = llm.chats().pop().unwrap();
+    assert!(
+        chat.user
+            .contains("Description: Three online games in the Najdorf Sicilian.")
+    );
+    assert!(chat.user.contains("Genre: Sports"));
+    assert!(chat.user.contains("YouTube tags: chess, sicilian"));
+    assert!(!chat.user.contains("Summary:"));
     assert_eq!(
         verdict_repository
             .find_many(std::slice::from_ref(&video.id))

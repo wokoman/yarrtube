@@ -184,6 +184,9 @@ describe('AiSettingsView', () => {
     expect(screen.queryByRole('button', { name: /advanced/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: /thinking/i })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('switch', { name: 'Categorize videos without subtitles' }),
+    ).toBeVisible()
     await user.click(within(effort).getByRole('radio', { name: 'High' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'))
@@ -302,6 +305,10 @@ describe('AiSettingsView', () => {
       'Videos without subtitles get no summary. Judge them from the title, description and tags instead.',
     )
 
+    await user.click(screen.getByRole('switch', { name: 'AI features' }))
+    expect(subtitlesSwitch()).toBeDisabled()
+
+    await user.click(screen.getByRole('switch', { name: 'AI features' }))
     await user.click(screen.getByRole('switch', { name: 'Summaries' }))
     expect(subtitlesSwitch()).not.toBeInTheDocument()
   })

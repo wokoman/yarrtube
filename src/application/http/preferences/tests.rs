@@ -551,6 +551,10 @@ async fn it_should_keep_failed_verdicts_when_categorization_without_summary_chan
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
     let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
     let video_repository = SqliteVideoRepository::new(db.database());
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
     let video = Video {
         id: verdict_video_id(),
         ..Video::create(
@@ -587,6 +591,7 @@ async fn it_should_keep_failed_verdicts_when_categorization_without_summary_chan
         vec![failed]
     );
     assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+    assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
 }
 
 #[tokio::test]
@@ -626,6 +631,14 @@ async fn it_should_save_categorization_without_summary() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
     let preferences_updater = preferences_updater(&db, repository.clone());
+    let saved = Preferences {
+        categorization: CategorizationSettings {
+            enabled: true,
+            ..CategorizationSettings::default()
+        },
+        ..Preferences::default()
+    };
+    repository.save(&saved).unwrap();
     let request = UpdatePreferencesRequest {
         categorization_without_summary: Some(true),
         ..UpdatePreferencesRequest::default()
@@ -636,6 +649,7 @@ async fn it_should_save_categorization_without_summary() {
     assert_eq!(
         response,
         Ok(PreferencesResponse {
+            categorization_enabled: true,
             categorization_without_summary: true,
             ..all_on_response()
         })
@@ -644,6 +658,7 @@ async fn it_should_save_categorization_without_summary() {
         repository.find().unwrap(),
         Some(Preferences {
             categorization: CategorizationSettings {
+                enabled: true,
                 without_summary: true,
                 ..CategorizationSettings::default()
             },
