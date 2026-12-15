@@ -119,47 +119,32 @@ impl OpenAiLlmServerRepository {
             reasoning_content,
             reasoning,
         } = choice.message;
-        let refusal = refusal.filter(|refusal| !refusal.is_empty());
         let content = content.unwrap_or_default();
         let thinking = reasoning_content.or(reasoning).unwrap_or_default();
-        if finish_reason == Some("length") {
-            return LlmReply {
-                content,
-                thinking,
-                input_tokens: usage.prompt_tokens,
-                output_tokens: usage.completion_tokens,
-                stopped_at_limit: true,
-                refusal: None,
-                exceeded_context: false,
-            };
-        }
-        let refusal = refusal.or_else(|| {
-            if finish_reason == Some("content_filter") {
-                Some("the answer was filtered by content_filter".to_string())
-            } else if content.trim().is_empty() {
-                Some("the answer is empty".to_string())
-            } else {
-                None
-            }
-        });
-        if let Some(refusal) = refusal {
-            return LlmReply {
-                content: String::new(),
-                thinking,
-                input_tokens: usage.prompt_tokens,
-                output_tokens: usage.completion_tokens,
-                stopped_at_limit: false,
-                refusal: Some(refusal),
-                exceeded_context: false,
-            };
-        }
+        let refusal = if finish_reason == Some("length") {
+            None
+        } else {
+            refusal.filter(|refusal| !refusal.is_empty()).or_else(|| {
+                if finish_reason == Some("content_filter") {
+                    Some("the answer was filtered by content_filter".to_string())
+                } else if content.trim().is_empty() {
+                    Some("the answer is empty".to_string())
+                } else {
+                    None
+                }
+            })
+        };
         LlmReply {
-            content,
+            content: if refusal.is_some() {
+                String::new()
+            } else {
+                content
+            },
             thinking,
             input_tokens: usage.prompt_tokens,
             output_tokens: usage.completion_tokens,
-            stopped_at_limit: false,
-            refusal: None,
+            stopped_at_limit: finish_reason == Some("length"),
+            refusal,
             exceeded_context: false,
         }
     }
