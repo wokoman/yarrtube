@@ -3,10 +3,9 @@
 The defaults (`typesafe/jev-1.14`, threshold `0.55`) come from the 2026-12-15
 entry in `evals/categories/decisions.md`: jev passes all 9 categories at 0.55
 (5 wrong, 10 missed, $0.0063 per 58 videos), and the same model through Radius
-matches it on 521 of 522 verdicts. Open question before task 1: keep the
-decisions backend OpenRouter only, or add a `decisions_provider` preference
-with a Radius adapter beside OpenRouter (recommended: both; Radius is a new
-adapter file behind the same port plus `YARRTUBE_RADIUS_API_KEY`).
+matches it on 521 of 522 verdicts. Decision (2026-12-15): OpenRouter only, no
+`decisions_provider` preference; a Radius adapter comes in a separate change
+behind the same port.
 
 ## 1. Walking skeleton
 
@@ -98,4 +97,4 @@ adapter file behind the same port plus `YARRTUBE_RADIUS_API_KEY`).
   2. Restart with a real key (never echo it). Assert "Decision model" is offered, select it, assert the Model list shows OpenRouter's decision models (`typesafe/jev-1.14` present) and selecting one plus a threshold sends a `PATCH` with only the changed fields.
   3. Seed a channel with one downloaded, subtitled video through the HTTP API, let its categorization run on the decision engine, and check the logs for the OpenRouter call (tokens, cost, duration) and a stored verdict whose reason is `0.xx`.
   4. Stop the server and delete `yarrtube.sqlite3` and the fresh videos dir.
-- [ ] 4.5 Manual (human): read a few decision verdicts on your own library and judge them; check the OpenRouter spend against the per-video estimate in `doc/AI.md`; confirm whether the Radius adapter is wanted (the open backend question).
+- [ ] 4.5 Manual (human): read a few decision verdicts on your own library and judge them; check the OpenRouter spend against the per-video estimate in `doc/AI.md`.

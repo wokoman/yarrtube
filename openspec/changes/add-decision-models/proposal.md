@@ -103,6 +103,7 @@ $0.031 per 58 videos (see `evals/categories/decisions.md`).
   (lists decision models, one tiny `noul` call), run by `--contract` when the
   key is set
 - Docs: `doc/INSTALLATION.md`, `doc/AI.md`, `doc/ARCHITECTURE.md`
+- Out of scope: a Radius adapter (a separate change behind the same port)
 - Cost: none unless the user selects the decision engine; calls are billed to
   the user's OpenRouter key (about $0.006 per 58 categorizations on the eval)
 
