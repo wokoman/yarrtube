@@ -753,3 +753,55 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod openrouter_contract_tests {
+    use super::*;
+    use crate::domain::decision_engine::{
+        DecisionQuestion, DecisionRequest, DecisionState,
+    };
+
+    #[test]
+    #[ignore = "real OpenRouter: run scripts/run-tests.sh --contract"]
+    fn it_should_list_decision_models_and_answer_on_the_real_api() {
+        let repository = OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: std::env::var("YARRTUBE_OPENROUTER_API_URL")
+                .unwrap_or_else(|_| DEFAULT_OPENROUTER_API_URL.to_string()),
+            api_key: OpenRouterApiKey::new(
+                std::env::var("YARRTUBE_OPENROUTER_API_KEY")
+                    .expect("YARRTUBE_OPENROUTER_API_KEY must be set"),
+            ),
+        }));
+
+        let models = repository.find().unwrap().models;
+        assert!(!models.is_empty());
+        let model = models
+            .iter()
+            .find(|model| model.name == "nace-ai/drex-max-v2")
+            .or_else(|| models.first())
+            .unwrap()
+            .name
+            .clone();
+        let reply = repository
+            .decide(&DecisionRequest {
+                model,
+                state: DecisionState {
+                    title: "A clear sky".to_string(),
+                    channel: "Contract test".to_string(),
+                    minutes: 1,
+                    chapters: vec![],
+                    summary: "The sky is blue on a clear day.".to_string(),
+                },
+                questions: vec![DecisionQuestion {
+                    key: "sky".to_string(),
+                    instructions: "The video says the sky is blue.".to_string(),
+                    criteria: None,
+                }],
+            })
+            .unwrap();
+
+        assert_eq!(reply.answers.len(), 1);
+        assert!(matches!(reply.answers[0].probability, Some(p) if (0.0..=1.0).contains(&p)));
+        assert!(reply.input_tokens > 0);
+    }
+}
