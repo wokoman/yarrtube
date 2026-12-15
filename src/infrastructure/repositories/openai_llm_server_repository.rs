@@ -968,13 +968,10 @@ mod openai_contract_tests {
     #[test]
     #[ignore = "needs YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL"]
     fn it_should_list_models_and_answer_on_a_real_server() {
-        let (Ok(api_url), Ok(model)) = (
-            std::env::var("YARRTUBE_OPENAI_API_URL"),
-            std::env::var("YARRTUBE_OPENAI_CONTRACT_MODEL"),
-        ) else {
-            eprintln!("skipping: set YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL");
-            return;
-        };
+        let api_url =
+            std::env::var("YARRTUBE_OPENAI_API_URL").expect("YARRTUBE_OPENAI_API_URL must be set");
+        let model = std::env::var("YARRTUBE_OPENAI_CONTRACT_MODEL")
+            .expect("YARRTUBE_OPENAI_CONTRACT_MODEL must be set");
         let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: api_url.trim().trim_end_matches('/').to_string(),
             api_key: std::env::var("YARRTUBE_OPENAI_API_KEY")
