@@ -73,6 +73,12 @@ impl OpenRouterDecisionsRepository {
         }
     }
 
+    #[cfg(test)]
+    pub fn with_call_timeout(mut self, timeout: Duration) -> Self {
+        self.call_timeout = timeout;
+        self
+    }
+
     /// `config` or an unavailable error.
     fn configured(&self) -> anyhow::Result<&OpenRouterConfig> {
         self.config.as_ref().ok_or_else(|| {
@@ -161,12 +167,6 @@ impl OpenRouterDecisionsRepository {
             StatusCode::BAD_REQUEST => error.context(DecisionCallRejected),
             _ => error,
         }
-    }
-
-    #[cfg(test)]
-    pub fn with_call_timeout(mut self, timeout: Duration) -> Self {
-        self.call_timeout = timeout;
-        self
     }
 }
 
