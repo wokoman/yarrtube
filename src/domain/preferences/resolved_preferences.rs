@@ -7,7 +7,8 @@ use crate::domain::category::Category;
 pub struct ResolvedPreferences {
     pub preferences: Preferences,
     pub categorization_context_length: ContextLength,
-    /// Which cloud providers the daemon has credentials for.
+    /// Which providers the environment configures: an Anthropic key, an
+    /// OpenAI-compatible URL.
     pub available: ProviderAvailability,
 }
 

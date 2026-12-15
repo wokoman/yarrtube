@@ -45,8 +45,9 @@ impl fmt::Display for ReadLlmServerError {
 
 impl std::error::Error for ReadLlmServerError {}
 
-/// The LLM provider is unavailable (Ollama can't be connected to; Anthropic
-/// can't be connected to, has no key, rejects it or is out of credit):
+/// The LLM provider is unavailable (Ollama or the OpenAI-compatible server
+/// can't be connected to; Anthropic has no key, rejects it or is out of
+/// credit):
 /// raised inside `anyhow` by the adapter, checked with `is::<_>()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LlmServerUnreachable;

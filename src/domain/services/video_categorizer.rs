@@ -37,8 +37,8 @@ enum Skip {
     NothingPending,
     /// It should be, but something outside the video stops it.
     Blocked(anyhow::Error),
-    /// Ollama can't be connected to or hasn't the saved model: wait for it,
-    /// no attempt spent.
+    /// The provider can't be connected to or hasn't the saved model: wait for
+    /// it, no attempt spent.
     Unavailable(anyhow::Error),
     /// The server check connected but failed: a failed attempt of the job
     /// that would have run.
@@ -46,7 +46,7 @@ enum Skip {
 }
 
 impl Skip {
-    /// What a failed server check means: Ollama unavailable, or a failed
+    /// What a failed server check means: the provider unavailable, or a failed
     /// attempt of `job`.
     fn from_server_error(error: anyhow::Error, job: &CategorizationJob) -> Self {
         if error.is::<LlmServerUnreachable>() {
@@ -114,8 +114,8 @@ enum RejectionKind {
 
 /// Why the categorization stops before trying every category.
 enum Stop {
-    /// Ollama can't be connected to during a call: wait for it, no attempt
-    /// spent.
+    /// The provider can't be connected to during a call: wait for it, no
+    /// attempt spent.
     Unavailable(anyhow::Error),
     /// The server's fault: a later sync tries again.
     Server(anyhow::Error),
@@ -124,7 +124,7 @@ enum Stop {
 }
 
 impl Stop {
-    /// What a failed chat call means: Ollama unavailable, or its fault.
+    /// What a failed chat call means: the provider unavailable, or its fault.
     fn from_chat_error(error: anyhow::Error) -> Self {
         if error.is::<LlmServerUnreachable>() {
             Self::Unavailable(error)
@@ -146,7 +146,7 @@ struct CategorizationJob {
     preferences: Preferences,
     connection: LlmConnection,
     call: CategorizationCall,
-    /// Always `false` on Anthropic: "Retry Without Thinking" never applies.
+    /// Always `false` unless Ollama: "Retry Without Thinking" never applies.
     thinking: bool,
     owner: VideoOwner,
     summary: SummaryText,

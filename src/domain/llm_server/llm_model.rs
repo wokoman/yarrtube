@@ -1,5 +1,5 @@
 /// A model an LLM provider offers: installed on Ollama, or listed by
-/// Anthropic.
+/// Anthropic or an OpenAI-compatible server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LlmModel {
     pub name: String,
@@ -9,10 +9,10 @@ pub struct LlmModel {
     pub size_bytes: Option<u64>,
     /// Whether the model can reason before answering (Ollama's `thinking`
     /// capability); the server rejects `think` for models without it. Always
-    /// `false` for Anthropic, which thinks adaptively.
+    /// `false` for hosted providers.
     pub thinking: bool,
-    /// The most input tokens the model takes (Anthropic's
-    /// `max_input_tokens`).
+    /// The most input tokens the model takes (Anthropic's `max_input_tokens`,
+    /// or an OpenAI-compatible server's listed context window).
     pub context_window: Option<u32>,
 }
 

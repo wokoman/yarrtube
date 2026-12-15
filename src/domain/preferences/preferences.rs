@@ -107,7 +107,7 @@ impl Preferences {
 
     /// Whether `other` categorizes differently: another provider, server or
     /// other settings (model, context length as saved, temperature, thinking,
-    /// effective prompt, Anthropic model and effort), not merely
+    /// effective prompt, provider model and effort), not merely
     /// categorization turned on or off.
     pub fn changes_categorization(&self, other: &Self) -> bool {
         let calls = |settings: &CategorizationSettings| CategorizationSettings {
@@ -143,8 +143,8 @@ impl Preferences {
     }
 
     /// These preferences with `change` applied, as long as the result is
-    /// consistent: AI can't be on Ollama without a URL, and Anthropic can't
-    /// be chosen unless `anthropic_available`.
+    /// consistent: AI can't be on Ollama without a URL, and a hosted provider
+    /// can't be chosen unless it is `available`.
     pub fn apply(
         self,
         change: PreferencesChange,

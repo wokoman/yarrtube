@@ -11,7 +11,7 @@ const MAX_OUTPUT_TOKENS: u32 = 2048;
 pub struct TaggingCall {
     pub model: String,
     pub context_length: ContextLength,
-    /// Anthropic only.
+    /// Anthropic and OpenAI-compatible only.
     pub effort: Effort,
     pub max_output_tokens: u32,
 }

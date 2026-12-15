@@ -173,7 +173,8 @@ pub struct InfrastructureContainer {
     pub category_playlist_repository: Arc<dyn CategoryPlaylistRepository>,
     pub preferences_repository: Arc<dyn PreferencesRepository>,
     pub llm_server_repository: Arc<dyn LlmServerRepository>,
-    /// Which cloud providers the daemon was started with credentials for.
+    /// Which providers the environment configures: an Anthropic key, an
+    /// OpenAI-compatible URL.
     pub available: ProviderAvailability,
     pub task_repository: Arc<dyn TaskRepository>,
     pub event_publisher: Arc<dyn EventPublisher>,

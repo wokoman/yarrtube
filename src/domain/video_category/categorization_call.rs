@@ -12,7 +12,7 @@ pub struct CategorizationCall {
     pub context_length: ContextLength,
     /// Ollama only.
     pub temperature: f64,
-    /// Anthropic only.
+    /// Anthropic and OpenAI-compatible only.
     pub effort: Effort,
 }
 

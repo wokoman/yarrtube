@@ -8,7 +8,8 @@ use crate::infrastructure::repositories::openai_llm_server_repository::OpenAiLlm
 /// Port to the LLM provider AI features run on.
 pub trait LlmServerRepository: Send + Sync {
     /// The provider behind `connection` and its models: Ollama's installed
-    /// ones, each with whether it can think, or the ones Anthropic lists.
+    /// ones, each with whether it can think, or the ones Anthropic or an
+    /// OpenAI-compatible server lists.
     fn find(&self, connection: &LlmConnection) -> anyhow::Result<LlmServer>;
     /// What the model says to `chat`.
     fn chat(&self, connection: &LlmConnection, chat: &LlmChat) -> anyhow::Result<LlmReply>;
