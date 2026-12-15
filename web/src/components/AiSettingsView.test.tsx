@@ -281,6 +281,31 @@ describe('AiSettingsView', () => {
     expect(screen.queryByRole('group', { name: 'Categorization' })).not.toBeInTheDocument()
   })
 
+  it('hides the categorizing without subtitles switch while categorization is off', async () => {
+    mockApi({ 'GET /api/preferences': aPreferences() })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    const section = await screen.findByRole('group', { name: 'Categorization' })
+    const subtitlesSwitch = () =>
+      within(section).queryByRole('switch', { name: 'Categorize videos without subtitles' })
+    expect(subtitlesSwitch()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('switch', { name: 'AI features' }))
+    await user.click(screen.getByRole('switch', { name: 'Summaries' }))
+    expect(subtitlesSwitch()).not.toBeInTheDocument()
+
+    await user.click(within(section).getByRole('switch', { name: 'Categorization' }))
+    expect(subtitlesSwitch()).not.toBeChecked()
+    await user.hover(screen.getByRole('button', { name: 'About Categorize videos without subtitles' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Videos without subtitles get no summary. Judge them from the title, description and tags instead.',
+    )
+
+    await user.click(screen.getByRole('switch', { name: 'Summaries' }))
+    expect(subtitlesSwitch()).not.toBeInTheDocument()
+  })
+
   it('shows the shipped categorization prompt under its Prompt', async () => {
     mockApi({
       'GET /api/preferences': aPreferences({ ai_enabled: true, summaries_enabled: true, categorization_enabled: true }),
