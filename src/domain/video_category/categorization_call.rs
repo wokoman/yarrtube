@@ -1,7 +1,7 @@
 use crate::domain::llm_server::{Effort, LlmModel};
 use crate::domain::preferences::{
     AnthropicSettings, CategorizationModel, CategorizationPrompt, CategorizationSettings,
-    ContextLength, OpenAiSettings,
+    ContextLength, OpenAiSettings, UNLISTED_WINDOW,
 };
 
 /// What each call of one categorization sends, resolved from the provider.
@@ -50,12 +50,14 @@ impl CategorizationCall {
         model: &CategorizationModel,
         settings: &OpenAiSettings,
         prompt: CategorizationPrompt,
-        _listed: &LlmModel,
+        listed: &LlmModel,
     ) -> Self {
         Self {
             model: model.as_str().to_string(),
             prompt,
-            context_length: ContextLength::default(),
+            context_length: ContextLength::of_window(
+                listed.context_window.or(Some(UNLISTED_WINDOW)),
+            ),
             temperature: 0.0,
             effort: settings.categorization_effort,
         }
