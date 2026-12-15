@@ -3166,6 +3166,44 @@ fn it_should_count_a_decision_server_fault_as_a_failed_attempt() {
     );
 }
 
+#[test]
+fn it_should_log_the_decision_verdict_with_its_probability() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[("tech", Some(0.97))]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision);
+
+    let lines = captured_info_lines(|| {
+        run(&task, &video).unwrap();
+    });
+
+    let line = |needle: &str| {
+        lines
+            .iter()
+            .find(|line| line.contains(needle))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let call = line("asked the decision model");
+    let verdict = line("category=Tech");
+    assert!(call.starts_with("INFO asked the decision model"));
+    assert!(call.contains(&format!("video_id={}", video.id)));
+    assert!(call.contains("input_tokens=120"));
+    assert!(call.contains("output_tokens=30"));
+    assert!(call.contains("duration_seconds="));
+    assert!(verdict.starts_with("INFO video categorized"));
+    assert!(verdict.contains(&format!("video_id={}", video.id)));
+    assert!(verdict.contains("verdict=yes"));
+    assert!(verdict.contains("probability=0.97"));
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
