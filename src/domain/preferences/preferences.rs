@@ -141,9 +141,9 @@ impl Preferences {
     }
 
     /// These preferences with `change` applied, as long as the result is
-    /// consistent: AI can't be on Ollama without a URL, Anthropic can't be
-    /// chosen unless `anthropic_available`, and the decisions engine needs a
-    /// key and a model when it is selected or categorization stays on.
+    /// consistent: AI can't need an Ollama chat call without a URL, Anthropic
+    /// can't be chosen unless `anthropic_available`, and the decisions engine
+    /// needs a key and a model when it is selected or categorization stays on.
     pub fn apply(
         self,
         change: PreferencesChange,
@@ -310,7 +310,8 @@ impl Preferences {
     }
 
     fn ensure_ai_has_url(self) -> Result<Self, ValidationError> {
-        match (self.ai_enabled, self.ai_provider, &self.ollama_url) {
+        let needs_chat = self.ai_enabled && (self.summaries.enabled || self.tagging.enabled);
+        match (needs_chat, self.ai_provider, &self.ollama_url) {
             (true, AiProvider::Ollama, None) => Err(ValidationError(
                 "Ollama URL must be set to enable AI".to_string(),
             )),

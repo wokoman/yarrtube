@@ -1678,6 +1678,63 @@ async fn it_should_reset_failed_verdicts_when_the_anthropic_categorization_effor
 }
 
 #[tokio::test]
+async fn it_should_enable_ai_with_decisions_without_an_ollama_url_when_chat_is_off() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        summaries_enabled: Some(false),
+        tagging_enabled: Some(false),
+        categorization_enabled: Some(true),
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            ai_enabled: true,
+            ollama_url: None,
+            categorization_engine: "decisions".to_string(),
+            openrouter_available: true,
+            openrouter_categorization_model: Some("nace-ai/drex-max-v2".to_string()),
+            tagging_enabled: false,
+            categorization_enabled: true,
+            ..all_on_response()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_enabling_ai_with_decisions_without_an_ollama_url_if_chat_is_needed() {
+    for (summaries_enabled, tagging_enabled) in [(true, false), (false, true)] {
+        let db = TestDatabase::new();
+        let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+        let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+        let request = UpdatePreferencesRequest {
+            ai_enabled: Some(true),
+            summaries_enabled: Some(summaries_enabled),
+            tagging_enabled: Some(tagging_enabled),
+            categorization_enabled: Some(true),
+            categorization_engine: Some("decisions".to_string()),
+            openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+            ..UpdatePreferencesRequest::default()
+        };
+
+        let response = update(preferences_updater, request).await;
+
+        assert_eq!(
+            response,
+            Err(ApiError::bad_request("Ollama URL must be set to enable AI"))
+        );
+    }
+}
+
+#[tokio::test]
 async fn it_should_reject_enabling_ai_on_anthropic_without_a_key() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
