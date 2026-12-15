@@ -146,13 +146,14 @@ test('AI settings: select the decision model engine, pick a listed model and see
   await page.getByRole('radio', { name: 'Decision model' }).check()
 
   const model = page.getByRole('combobox', { name: 'Categorization model' })
+  const categorization = page.getByRole('group', { name: 'Categorization', exact: true })
   await expect(model.locator('option')).toHaveText([
     'Pick a model',
     ...OPENROUTER_MODELS.map((listed) => listed.id),
   ])
   await model.selectOption(OPENROUTER_MODELS[0].id)
   await expect(page.getByRole('spinbutton', { name: 'Threshold' })).toHaveValue('0.55')
-  await expect(page.getByRole('button', { name: /^Prompt/ })).toBeVisible()
+  await expect(categorization.getByRole('button', { name: /^Prompt/ })).toBeVisible()
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByRole('status').getByText('Saved', { exact: true })).toBeVisible()
 
@@ -162,7 +163,7 @@ test('AI settings: select the decision model engine, pick a listed model and see
     OPENROUTER_MODELS[0].id,
   )
   await expect(page.getByRole('spinbutton', { name: 'Threshold' })).toHaveValue('0.55')
-  await expect(page.getByRole('button', { name: /^Prompt/ })).toBeVisible()
+  await expect(categorization.getByRole('button', { name: /^Prompt/ })).toBeVisible()
 })
 
 test('AI settings: test the Anthropic connection and save it as the provider', async ({ page }) => {
