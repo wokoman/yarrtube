@@ -519,6 +519,38 @@ mod tests {
         completion.assert();
     }
 
+    #[test]
+    fn it_should_send_no_temperature() {
+        let mut server = mockito::Server::new();
+        let completion = server
+            .mock("POST", "/v1/chat/completions")
+            .match_body(mockito::Matcher::Json(serde_json::json!({
+                "model": "deepseek-v4.1-flash",
+                "messages": [
+                    {"role": "system", "content": "Be brief."},
+                    {"role": "user", "content": "Title: Sicilian"},
+                ],
+                "max_completion_tokens": 16000,
+                "reasoning_effort": "medium",
+                "stream": false,
+            })))
+            .with_body(ANSWER)
+            .create();
+        let warm = LlmChat {
+            temperature: 1.0,
+            context_length: 4096,
+            ..chat()
+        };
+
+        let result = repository(&server).chat(&warm);
+
+        assert_eq!(
+            result.map(|reply| reply.content).map_err(|e| e.to_string()),
+            Ok("Three games.".to_string())
+        );
+        completion.assert();
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
