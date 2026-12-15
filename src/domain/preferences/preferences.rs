@@ -185,7 +185,7 @@ impl Preferences {
                 .tagging_context_length
                 .unwrap_or(self.tagging.context_length),
         };
-        Self {
+        let updated = Self {
             categories_enabled: change.categories_enabled.unwrap_or(self.categories_enabled),
             home_show_continue_watching: change
                 .home_show_continue_watching
@@ -254,8 +254,9 @@ impl Preferences {
                     .plex_playlist_order
                     .unwrap_or(self.plex_playlists.order),
             },
-        }
-        .ensure_ai_has_url()
+        };
+        updated.ensure_openai_models()?;
+        updated.ensure_ai_has_url()
     }
 
     /// Without a key, Anthropic can't be picked, nor AI turned on with it.
@@ -290,6 +291,36 @@ impl Preferences {
                 "Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server".to_string(),
             )),
             _ => Ok(()),
+        }
+    }
+
+    /// With AI on OpenAI-compatible, every feature that is on needs a model:
+    /// there is no default, ids depend on the server.
+    fn ensure_openai_models(&self) -> Result<(), ValidationError> {
+        if !self.ai_enabled || self.ai_provider != AiProvider::OpenAi {
+            return Ok(());
+        }
+        let missing = [
+            (
+                self.summaries.enabled && self.openai.summaries_model.is_none(),
+                "summaries",
+            ),
+            (
+                self.categorization.enabled && self.openai.categorization_model.is_none(),
+                "categorization",
+            ),
+            (
+                self.tagging.enabled && self.openai.tagging_model.is_none(),
+                "tagging",
+            ),
+        ]
+        .into_iter()
+        .find_map(|(missing, feature)| missing.then_some(feature));
+        match missing {
+            Some(feature) => Err(ValidationError(format!(
+                "Pick an OpenAI-compatible model for {feature}"
+            ))),
+            None => Ok(()),
         }
     }
 

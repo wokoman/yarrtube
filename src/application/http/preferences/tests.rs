@@ -1438,6 +1438,45 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
 }
 
 #[tokio::test]
+async fn it_should_reject_ai_on_openai_without_a_model_for_an_enabled_feature() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            anthropic: false,
+            openai: true,
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        ai_provider: Some("openai".to_string()),
+        summaries_enabled: Some(true),
+        tagging_enabled: Some(true),
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Pick an OpenAI-compatible model for tagging"
+        ))
+    );
+    assert_eq!(repository.find().unwrap(), None);
+}
+
+#[tokio::test]
 async fn it_should_reject_the_openai_provider_without_a_url() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
