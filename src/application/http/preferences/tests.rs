@@ -2341,6 +2341,34 @@ async fn it_should_reject_categorization_on_with_decisions_without_a_model() {
     );
 }
 
+#[tokio::test]
+async fn it_should_allow_clearing_the_decision_model_while_categorization_is_off() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                ..OpenRouterSettings::default()
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_model: Some(None),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response.map(|response| response.openrouter_categorization_model),
+        Ok(None)
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
