@@ -17,6 +17,8 @@ that call can't answer. See the Anthropic and batch entries below.
 
 **On OpenRouter Decisions (eval only): `typesafe/jev-1.14` at threshold
 0.55**, 9 of 9 categories pass. See the [2026-12-15 entry](#2026-12-15--decisions-api--one-noul-question-per-category-14-models).
+The same model through Radius (`--provider radius`, eval only) agrees with
+OpenRouter on 521 of 522 verdicts at 0.55 and passes 8 of 9 (9 of 9 at 0.60).
 
 ## 2026-12-15 · Decisions API · one `noul` question per category, 14 models
 
@@ -114,6 +116,46 @@ Wrong / missed / errors; pass needs at most 1 wrong:
   aliases: `liquid/d1.3-ultra` and `microsoft` had earlier 429s at a 58-call
   burst; the eval now retries 429 three times, 20 s apart. Total OpenRouter
   spend across all 14 runs: about $0.20.
+
+### Radius decision models (same day)
+
+`POST https://radius.pi.dev/v1/decision`, two models, same 58 videos and
+category prompts. Radius's shape differs from OpenRouter's: the body is
+`{"model": "jev", "context": {"state": {...}, "questions": {slug: {"type":
+"bool", "instructions": ..., "criteria": {"true": ..., "false": ...}}}}}`;
+`state` is a JSON object, `bool` questions **require** both `criteria` strings
+(no optional criteria like OpenRouter's `noul`), and answers come as
+`answers[slug] = {type: "bool", probability}` with `usage.input`,
+`usage.output`, `usage.cost.total`. Runs:
+[`jev`](results/2026-12-15_1937_prompt-v2_jev_decisions/report.md),
+[`gpt-6-luna-decisions`](results/2026-12-15_1937_prompt-v2_gpt-6-luna-decisions_decisions/report.md).
+
+| Model | Cost (58 videos) | At 0.50: wrong / missed / pass | At 0.55: wrong / missed / pass | Best threshold |
+|---|---|---|---|---|
+| `jev` | $0.0064 | 6 / 9 / 8 | 6 / 10 / 8 | 0.60: 5 / 12 / 9 |
+| `gpt-6-luna-decisions` | $0.0196 | 7 / 8 / 7 | 7 / 8 / 7 | 0.90: 3 / 11 / 9 |
+
+- **Radius's `jev` is OpenRouter's `typesafe/jev-1.14` within sampling
+  noise.** At 0.55 the two backends agree on 521 of 522 verdicts; mean
+  |Δp| 0.005, median 0.000, max 0.130. The one flip is Coding tutorials
+  `iL3D57bncE8` (OpenRouter 0.49 → no, Radius 0.59 → yes), which turns
+  Coding tutorials from 1 wrong into 2 wrong and the sample from 9/9 to 8/9
+  categories passing at 0.55; at 0.60 Radius's jev passes all 9. Treat the
+  flip like the earlier jev rerun at 0.50 (6 vs 7 wrong): it is one sample
+  at a near-boundary video, not a backend difference. `gpt-6-luna-decisions`
+  is also the same model across backends (520 of 522 verdicts agree at
+  0.55, mean |Δp| 0.006, one AI news video 0.47 vs 0.88), 7/9 at 0.55 and
+  9/9 only at 0.90 (3 wrong / 11 missed), as on OpenRouter.
+- Radius API notes for an adapter: the token the eval uses is the pi CLI's
+  OAuth login (`~/.pi/agent/auth.json["radius"]["access"]`, may expire);
+  `GET /v1/models` lists chat models only, while `GET /v1/model-pricing`
+  lists the seven decision models with `type: "classifier"` (`jev`,
+  `clef`, `clef-flash`, `gemini-decision-1`, `gpt-6-luna-decisions`,
+  `microsoft-decision-1.1`, `pplx-decider-flash`) — that is the list a model
+  picker can use. `/v1/decision` errors: 400 invalid request, 401 missing
+  auth, 404 unknown decision model, 499 client aborted, 502 upstream model
+  failed, 503 model not configured. Billing is per input token; total new
+  spend for the two Radius runs: about $0.026.
 
 ## 2026-11-13 · Anthropic · claude-haiku-5-5 with `--batch`, effort low
 

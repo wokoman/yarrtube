@@ -73,6 +73,14 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think      # again with t
   report sweeps thresholds 0.05–0.95 and ends with tokens and the exact
   `usage.cost` charged. `--run <id> --threshold T` re-scores the stored
   probabilities without calling the model.
+- **Radius**: `--provider radius` runs the same one-question-per-category
+  decision mode against Radius's decision models (`POST
+  https://radius.pi.dev/v1/decision`, token from `YARRTUBE_RADIUS_API_KEY`
+  else the pi CLI's `~/.pi/agent/auth.json`, never printed). Difference in
+  shape: `state` is an object, questions are `bool` with required
+  `criteria.true`/`criteria.false`, and rows store the answer's
+  `probability` and the exact `usage.cost.total`. Threshold, sweep and
+  `--run --threshold` work as for OpenRouter.
 - **Batch**: `--batch` asks as the app does: every category in one call per
   video, with prompt [`v2-batch`](../../prompts/categorization/v2-batch.md)
   and a schema keyed by category name. `num_ctx` is the app's Auto for the
@@ -92,6 +100,7 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think           # one cal
 python3 -I evals/categories/eval.py --model qwen3:4b --think --batch   # one call per video
 python3 -I evals/categories/eval.py --provider anthropic --model claude-haiku-5-5 --batch --effort low
 python3 -I evals/categories/eval.py --provider openrouter --model typesafe/jev-1.14
+python3 -I evals/categories/eval.py --provider radius --model jev
 ```
 
 `--limit 10` run first: thinking with an enforced JSON format hasn't been tried
