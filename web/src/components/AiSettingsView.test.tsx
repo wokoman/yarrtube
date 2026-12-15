@@ -346,6 +346,23 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     ])
   })
 
+  it('clears the connection result when switching provider', async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({ anthropic_available: true, openai_available: true }),
+      'GET /api/llm/anthropic': anAnthropicServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'Anthropic' }))
+    await user.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText('Connected to Anthropic, 2 models')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'OpenAI-compatible' }))
+
+    expect(screen.queryByText('Connected to Anthropic, 2 models')).not.toBeInTheDocument()
+  })
+
   it('names the missing Anthropic key and the restart', async () => {
     mockApi({
       'GET /api/preferences': onAnthropic({ anthropic_available: false }),

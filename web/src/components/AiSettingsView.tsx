@@ -281,7 +281,14 @@ function AiSettings({ saved }: { saved: Preferences }) {
           </p>
         )}
         {(saved.anthropic_available || saved.openai_available || keyRemoved || urlRemoved) && (
-          <ProviderChoice providers={providers} value={form.ai_provider} onChange={(value) => set('ai_provider', value)} />
+          <ProviderChoice
+            providers={providers}
+            value={form.ai_provider}
+            onChange={(value) => {
+              set('ai_provider', value)
+              setConnection(NO_CHECK)
+            }}
+          />
         )}
         {!onAnthropic && !onOpenAi && (
           <Field id="ollama-url" label="Ollama URL">
