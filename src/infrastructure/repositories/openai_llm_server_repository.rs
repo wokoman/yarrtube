@@ -777,6 +777,50 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_fail_on_rate_limits_and_server_errors_as_a_server_fault() {
+        let faults = [408, 429, 500, 502, 503].map(|status| {
+            let mut server = mockito::Server::new();
+            let _completion = server
+                .mock("POST", "/v1/chat/completions")
+                .with_status(status)
+                .with_body(r#"{"error":{"message":"Overloaded"}}"#)
+                .create();
+            repository(&server)
+                .chat(&chat())
+                .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}")))
+        });
+
+        assert_eq!(
+            faults,
+            [
+                Err((
+                    false,
+                    "OpenAI-compatible server answered 408 Request Timeout: Overloaded".to_string()
+                )),
+                Err((
+                    false,
+                    "OpenAI-compatible server answered 429 Too Many Requests: Overloaded"
+                        .to_string()
+                )),
+                Err((
+                    false,
+                    "OpenAI-compatible server answered 500 Internal Server Error: Overloaded"
+                        .to_string()
+                )),
+                Err((
+                    false,
+                    "OpenAI-compatible server answered 502 Bad Gateway: Overloaded".to_string()
+                )),
+                Err((
+                    false,
+                    "OpenAI-compatible server answered 503 Service Unavailable: Overloaded"
+                        .to_string()
+                )),
+            ]
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
