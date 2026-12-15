@@ -43,7 +43,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.26 Web: `it saves ai_provider and the picked models when switching to OpenAI-compatible`
 - [x] 2.27 Web: `it lists OpenAI-compatible models with a Pick a model placeholder and marks a retired one (not available)`
 - [x] 2.28 Web: `it shows "Connected to the OpenAI-compatible server, <n> models" after testing the connection`
-- [ ] 2.29 Web: `it saves only the changed OpenAI-compatible effort`
+- [x] 2.29 Web: `it saves only the changed OpenAI-compatible effort`
 - [ ] 2.30 Web: `it says the URL isn't set when OpenAI-compatible is saved without one`
 
 ## 3. Infrastructure adapters (TDD)

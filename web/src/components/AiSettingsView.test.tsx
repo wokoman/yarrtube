@@ -212,6 +212,24 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     ).toBeInTheDocument()
   })
 
+  it('saves only the changed OpenAI-compatible effort', async () => {
+    const saved = onOpenAi({ categorization_enabled: true })
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/openai': anOpenAiServer(),
+      'PATCH /api/preferences': { ...saved, openai_categorization_effort: 'high' },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    const effort = await screen.findByRole('radiogroup', { name: 'Categorization effort' })
+    await user.click(within(effort).getByRole('radio', { name: 'High' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([{ openai_categorization_effort: 'high' }])
+  })
+
     it('hides the provider choice without an Anthropic key', async () => {
     mockApi({ 'GET /api/preferences': aPreferences({ anthropic_available: false }) })
     renderWithProviders(<AiSettingsView />)
