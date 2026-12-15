@@ -228,7 +228,8 @@ impl OpenAiLlmServerRepository {
     pub fn find(&self) -> anyhow::Result<LlmServer>;
     /// Tagged `LlmServerUnreachable`: connect, 401, 402, 403, 404.
     /// Plain errors: 408, 429, 5xx, `error` in a 200.
-    /// `LlmReply::refused*`: other 400s, refusal, content_filter, empty content.
+    /// `LlmReply::refused*`: other 4xx (413 and exceeded context as too long),
+    /// refusal, content_filter, empty content.
     pub fn chat(&self, chat: &LlmChat) -> anyhow::Result<LlmReply>;
     fn completion_body(chat: &LlmChat) -> serde_json::Value;
 }
@@ -279,7 +280,7 @@ export interface OpenAiServer { models: OpenAiModel[] }
 2. **Summary.** `VideoSummarizer::prepare` → `connection()` = `OpenAi` → `summary_call`: `preferences.openai.summaries_model` `None` → `Skip::Unavailable` (+6 h); else `check_server` → `SummaryCall::openai(model, &preferences.openai, &listed)` (context `of_window(listed.or(32768))`, 16000 out, effort) → `chat(&OpenAi, LlmChat{..})` → `POST {api_url}/chat/completions` `{model, messages:[system,user], max_completion_tokens, reasoning_effort, stream:false}`.
 3. **Categorization.** `VideoCategorizer::prepare` → `unchecked_call` / `checked` gain an `OpenAi` arm → `CategorizationCall::openai(..)`, `thinking = false` → `CategorizationQuestion::chat(&call, false)` → body adds `response_format: {type: json_schema, json_schema: {name: "answer", strict: true, schema: closed(schema)}}`.
 4. **Tagging.** `VideoTagger::call` gains `OpenAi` → `TaggingCall::openai(..)`; no model saved → `Skip::Unavailable`.
-5. **Reply mapping.** 200: `error` present → plain error; `choices[0].finish_reason` `length` → `stopped_at_limit`; `content_filter` / `message.refusal` / empty content → `refused`; else answer with `usage.prompt_tokens` / `completion_tokens`, thinking from `reasoning_content` or `reasoning`. Non-200: 400 → `refused` (`refused_as_too_long` when the body says `context_length_exceeded`); 401/402/403/404 → tagged `LlmServerUnreachable`; else plain error.
+5. **Reply mapping.** 200: `error` present (top-level or in the choice, or `finish_reason` `error`) → plain error; `choices[0].finish_reason` `length` → `stopped_at_limit`; `content_filter` / `message.refusal` / empty content → `refused`; else answer with `usage.prompt_tokens` / `completion_tokens`, thinking from `reasoning_content` or `reasoning`. Non-200: 401/402/403/404 → tagged `LlmServerUnreachable`; 408/429/5xx → plain error; 413 → `refused_as_too_long`; other 4xx → `refused` (`refused_as_too_long` when the body says the context length is exceeded).
 6. **Save.** `PATCH /api/preferences` → `PreferencesChange` → `PreferencesUpdater::update` → `stored.apply(change, available)`: rejects `openai` without a URL, then a missing model for an on feature while AI is on with `openai`; existing resets run on `changes_*`.
 7. **Startup.** `serve` → `openai_config()` → `InfrastructureSettings.openai` → `RoutingLlmServerRepository::new(.., openai.map(OpenAiLlmServerRepository::new))`, `available = ProviderAvailability { anthropic: anthropic.is_some(), openai: openai.is_some() }` → `LlmServerSearcher`, `PreferencesSearcher`, `PreferencesUpdater`.
 

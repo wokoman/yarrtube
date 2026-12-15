@@ -250,21 +250,26 @@ impl OpenAiLlmServerRepository {
     }
 
     /// A call the server answered `status` with `error`: unavailable for a
-    /// rejected key, spent credit or unknown endpoint; refused (too long
-    /// when the context length is exceeded) for a bad request; else a server
-    /// fault.
+    /// rejected key, spent credit or unknown endpoint; refused (too long on
+    /// 413 or when the context length is exceeded) for a 4xx except 408 and
+    /// 429; else a server fault.
     fn failed(status: StatusCode, error: &ApiError) -> anyhow::Result<LlmReply> {
         let message = error.message.as_str();
         if Self::unavailable_status(status) {
             return Err(Self::unavailable(status, message));
         }
-        match status {
-            StatusCode::BAD_REQUEST if error.exceeded_context => {
-                Ok(LlmReply::refused_as_too_long(message))
-            }
-            StatusCode::BAD_REQUEST => Ok(LlmReply::refused(message)),
-            _ => Err(Self::answered(status, message)),
+        if status == StatusCode::PAYLOAD_TOO_LARGE
+            || (status == StatusCode::BAD_REQUEST && error.exceeded_context)
+        {
+            return Ok(LlmReply::refused_as_too_long(message));
         }
+        if status.is_client_error()
+            && status != StatusCode::REQUEST_TIMEOUT
+            && status != StatusCode::TOO_MANY_REQUESTS
+        {
+            return Ok(LlmReply::refused(message));
+        }
+        Err(Self::answered(status, message))
     }
 
     /// `error`, tagged `LlmServerUnreachable` when it is a connect error.
@@ -783,6 +788,36 @@ mod tests {
             LlmReply::refused_as_too_long(
                 "This model's maximum context length is 32768 tokens. However, you requested 40000 tokens."
             )
+        );
+    }
+
+    #[test]
+    fn it_should_report_a_422_as_refused() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(422)
+            .with_body(r#"{"error":{"message":"unprocessable entity"}}"#)
+            .create();
+
+        assert_eq!(
+            repository(&server).chat(&chat()).unwrap(),
+            LlmReply::refused("unprocessable entity")
+        );
+    }
+
+    #[test]
+    fn it_should_report_a_413_as_refused_as_too_long() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(413)
+            .with_body(r#"{"error":{"message":"payload too large"}}"#)
+            .create();
+
+        assert_eq!(
+            repository(&server).chat(&chat()).unwrap(),
+            LlmReply::refused_as_too_long("payload too large")
         );
     }
 

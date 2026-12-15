@@ -42,7 +42,7 @@ Without a URL, the check SHALL respond with HTTP status 404 and the message `The
 - **THEN** the daemon responds with HTTP status 502 and a message starting `Could not reach the OpenAI-compatible server: `
 
 ### Requirement: OpenAI-Compatible Call Outcomes
-An OpenAI-compatible call SHALL count as: an answer, the first choice's `message.content`, with `usage` tokens and the `reasoning_content` or `reasoning` as its thinking, when it finishes with `stop`; stopped at the limit on `finish_reason` `length`; refused on `finish_reason` `content_filter`, a `message.refusal`, an empty answer or any other 400, and refused as too long when the 400 says the context length is exceeded; the provider unavailable on a connection failure, 401, 402, 403 or 404; and a server fault on 408, 429, any 5xx, or a 200 whose body holds an `error` instead of choices.
+An OpenAI-compatible call SHALL count as: an answer, the first choice's `message.content`, with `usage` tokens and the `reasoning_content` or `reasoning` as its thinking, when it finishes with `stop`; stopped at the limit on `finish_reason` `length`; refused on `finish_reason` `content_filter`, a `message.refusal`, an empty answer or any other 4xx, and refused as too long on 413 or when the error says the context length is exceeded; the provider unavailable on a connection failure, 401, 402, 403 or 404; and a server fault on 408, 429, any 5xx, or a 200 whose body holds an `error` instead of choices.
 
 #### Scenario: Answer
 - **WHEN** the server answers with `finish_reason` `stop`, content `Three games.`, 900 prompt and 120 completion tokens
