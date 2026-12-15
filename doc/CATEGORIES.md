@@ -45,7 +45,10 @@ With [AI](AI.md) set up, a category can also gather videos from any channel
 or playlist: give it an **AI prompt** with **Edit category**, describing the
 videos it should hold, and the AI adds every video that fits. A video is
 judged from its summary, so categorization needs summaries on too: turning
-them off pauses it until they're back.
+them off pauses it until they're back. A video whose subtitles won't arrive
+(`Unavailable` or `Failed`) is left alone unless **Categorize videos
+without subtitles** is turned on in **Settings → AI**: then it is judged
+from its description and YouTube tags (a video with neither is skipped).
 
 <p align="center">
   <img src="category_dialog.jpeg" alt="A category's settings with its AI prompt" width="800"/>
@@ -75,8 +78,9 @@ categories are kept for when you turn them back on.
 ## Troubleshooting
 
 - **No AI categories**: check the category has an **AI prompt**, its
-  sources have **Categorize videos** ticked, and the video has a summary.
-  See [AI](AI.md#troubleshooting).
+  sources have **Categorize videos** ticked, and the video has a summary,
+  or **Categorize videos without subtitles** is on and it has a description
+  or YouTube tags. See [AI](AI.md#troubleshooting).
 - **No playlist in Plex**: a playlist appears within 15 minutes after Plex
   imports its first episode, and only for the Plex user whose token
   yarrtube uses. Check **Settings → Plex**.

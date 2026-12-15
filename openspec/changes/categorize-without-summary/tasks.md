@@ -36,7 +36,7 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Docs:
+- [x] 4.1 Docs:
   - `doc/AI.md`: the "Categorize videos without subtitles" opt-in, which videos it covers (subtitles `Unavailable` or `Failed`, and a description or YouTube tags), the skip when there are neither, and the fields the model gets.
   - `doc/CATEGORIES.md`: categorization of a video without a summary - only with a description or YouTube tags - and that it stays off unless the option is turned on.
 - [x] 4.2 Evaluations (the user's go given 2026-12-15): `--no-summary` was added to `evals/categories/eval.py`, with `--provider openai` (env `YARRTUBE_OPENAI_API_URL` and `YARRTUBE_OPENAI_API_KEY`) to reach oddin-llm, and run as `deepseek-v4.1-flash` with and without a summary: on the same 58 videos 6 wrong / 8 missed / 0 errors with a summary (8 of 9 categories pass) against 8 wrong / 11 missed / 0 errors without (7 of 9 pass). Recorded in `evals/categories/decisions.md`; `videos.json` holds no description or YouTube tags, so the no-summary run measured the message with title and chapters only, as the entry says.

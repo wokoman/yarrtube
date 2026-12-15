@@ -8,7 +8,9 @@ AI is optional and off by default. With it on, yarrtube can:
 - **Categorize videos**: add each video to the categories it fits, from any
   channel or playlist. A video is judged from its summary, so this needs
   summaries on too, and only against categories with an **AI prompt**
-  describing the videos they should hold. See
+  describing the videos they should hold. Videos without subtitles can be
+  judged from their details instead when **Categorize videos without
+  subtitles** is turned on. See
   [Categories](CATEGORIES.md#let-ai-fill-them).
 - **Tag videos**: give each video a mood and up to 3 topics, for the home's
   mood rows and ranking. See [Tagging](#tagging).
@@ -47,6 +49,16 @@ key is never stored, returned or logged.
 4. For categorization, give each category an **AI prompt**: open the
    category's page and press **Edit category** (or **Edit settings** in its
    sidebar **⋮** menu). A category without one never gets AI videos.
+5. Optional: turn on **Categorize videos without subtitles** in the
+   **Categorization** card. It is off by default, so only videos with a
+   summary are categorized. With it on, a video whose subtitles won't arrive
+   — `Unavailable` (YouTube has none, a week after upload) or `Failed` (the
+   subtitle fetches gave up) — is judged from its details instead, as long
+   as it has a YouTube description or YouTube tags. The model gets the
+   title, channel, length, chapters, description, genre and up to 15
+   YouTube tags, and is told there is no summary. A video with neither a
+   description nor tags is skipped, and a video already judged keeps its
+   categories if a summary arrives later.
 
 <p align="center">
   <img src="ai_settings.jpeg" alt="The AI settings page" width="800"/>
