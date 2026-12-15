@@ -12,7 +12,7 @@
 
 - [x] 2.1 `it_should_default_categorization_without_summary_to_false`: `GET /api/preferences` on a fresh database answers `categorization_without_summary` `false`.
 - [x] 2.2 `it_should_save_categorization_without_summary`: `PATCH /api/preferences` with only `categorization_without_summary` `true` answers 200 with `true` and every other preference unchanged.
-- [ ] 2.3 `it_should_keep_failed_verdicts_when_categorization_without_summary_changes`: a `failed` verdict with a Failed categorization is kept and stays Failed when the opt-in is turned on.
+- [x] 2.3 `it_should_keep_failed_verdicts_when_categorization_without_summary_changes`: a `failed` verdict with a Failed categorization is kept and stays Failed when the opt-in is turned on.
 - [ ] 2.4 `it_should_categorize_a_video_without_subtitles_from_its_details`: subtitles `Unavailable`, no summary, opt-in on, metadata with plot, genre and tags; one call whose user message holds `Description:`, `Genre:`, `YouTube tags:` and the no-summary note and no `Summary:`; verdict stored, categorization Done.
 - [ ] 2.5 `it_should_skip_a_video_without_subtitles_that_has_no_description_or_tags`: subtitles `Unavailable`, no summary, opt-in on, no stored metadata (and again with only a genre); the model is not asked, no verdict is stored and the categorization is unchanged.
 - [ ] 2.6 `it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_on`: Done summary and opt-in on; the user message holds `Summary:` and no `Description:`, `Genre:` or `YouTube tags:`.
