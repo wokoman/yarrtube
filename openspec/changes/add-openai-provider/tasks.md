@@ -25,7 +25,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.8 `it_should_accept_ai_on_openai_when_disabled_features_have_no_model`: 200.
 - [x] 2.9 `it_should_reject_an_unknown_provider_naming_openai`: 400 `AI provider must be "ollama", "anthropic" or "openai" (got "gemini")`.
 - [x] 2.10 `it_should_ignore_a_sent_openai_available`
-- [ ] 2.11 `it_should_reset_failed_summaries_when_the_openai_summaries_model_changes`
+- [x] 2.11 `it_should_reset_failed_summaries_when_the_openai_summaries_model_changes`
 - [ ] 2.12 `it_should_reset_failed_verdicts_when_the_openai_categorization_effort_changes`
 - [ ] 2.13 `it_should_reset_failed_taggings_when_the_openai_tagging_model_changes`
 - [ ] 2.14 `it_should_summarize_with_the_openai_model_and_effort`: chat to `OpenAi` with the model, effort `low`, 16000 max output; summary stored with the model id.

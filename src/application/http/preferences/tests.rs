@@ -1829,6 +1829,34 @@ async fn it_should_reset_failed_summaries_when_the_provider_changes() {
 }
 
 #[tokio::test]
+async fn it_should_reset_failed_summaries_when_the_openai_summaries_model_changes() {
+    let db = TestDatabase::new();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = failed_summary_video();
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = preferences_updater(
+        &db,
+        Arc::new(SqlitePreferencesRepository::new(db.database())),
+    );
+    let request = UpdatePreferencesRequest {
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            summary: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_reset_failed_verdicts_when_the_anthropic_categorization_effort_changes() {
     let requests = [
         UpdatePreferencesRequest {

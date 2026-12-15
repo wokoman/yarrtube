@@ -101,6 +101,8 @@ impl Preferences {
             || settings != other.summaries
             || self.anthropic.summaries_model != other.anthropic.summaries_model
             || self.anthropic.summaries_effort != other.anthropic.summaries_effort
+            || self.openai.summaries_model != other.openai.summaries_model
+            || self.openai.summaries_effort != other.openai.summaries_effort
     }
 
     /// Whether `other` categorizes differently: another provider, server or
