@@ -2,7 +2,7 @@ use crate::domain::video::VideoChapter;
 
 /// One decision call: the model, the video's state and one question per
 /// category.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionRequest {
     pub model: String,
     pub state: DecisionState,

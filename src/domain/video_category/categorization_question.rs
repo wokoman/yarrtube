@@ -292,21 +292,21 @@ fn unique_key(key: &str, used: &mut Vec<String>) -> String {
         used.push(key.to_string());
         return key.to_string();
     }
-    let suffix = (2..)
-        .map(|n| format!("_{n}"))
-        .find(|suffix| {
-            let candidate = with_suffix(key, suffix);
-            !used.contains(&candidate)
-        })
-        .expect("an unused suffix exists");
-    let candidate = with_suffix(key, &suffix);
-    used.push(candidate.clone());
-    candidate
+    let mut n = 2u64;
+    loop {
+        let candidate = with_suffix(key, &format!("_{n}"));
+        if !used.contains(&candidate) {
+            used.push(candidate.clone());
+            return candidate;
+        }
+        n += 1;
+    }
 }
 
 fn with_suffix(key: &str, suffix: &str) -> String {
     let keep = 64usize.saturating_sub(suffix.len());
-    let prefix = key[..key.len().min(keep)].trim_end_matches('_');
+    let prefix: String = key.chars().take(keep).collect();
+    let prefix = prefix.trim_end_matches('_');
     format!("{prefix}{suffix}")
 }
 

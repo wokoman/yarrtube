@@ -171,13 +171,13 @@ impl VideoCategoryVerdict {
     /// model, probability and decided_at; unchanged without a probability
     /// (chat, failed, user).
     pub fn rescored(&self, threshold: Threshold) -> Self {
-        match self.probability {
-            Some(probability) => Self {
+        self.probability.map_or_else(
+            || self.clone(),
+            |probability| Self {
                 verdict: verdict_at(probability, threshold),
                 ..self.clone()
             },
-            None => self.clone(),
-        }
+        )
     }
 }
 

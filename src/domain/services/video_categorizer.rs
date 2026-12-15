@@ -686,17 +686,20 @@ impl VideoCategorizer {
                     .iter()
                     .find(|answer| answer.key == question.key)
                     .and_then(|answer| answer.probability);
-                match probability {
-                    Some(probability) => self
-                        .store_decision(video, job, category, probability)
-                        .err()
-                        .map(|error| Err(Stop::Failed(error))),
-                    None => Some(Ok(Rejection {
-                        category,
-                        reason: "its answer isn't usable".to_string(),
-                        kind: RejectionKind::Retryable,
-                    })),
-                }
+                probability.map_or_else(
+                    || {
+                        Some(Ok(Rejection {
+                            category,
+                            reason: "its answer isn't usable".to_string(),
+                            kind: RejectionKind::Retryable,
+                        }))
+                    },
+                    |probability| {
+                        self.store_decision(video, job, category, probability)
+                            .err()
+                            .map(|error| Err(Stop::Failed(error)))
+                    },
+                )
             })
             .collect()
     }

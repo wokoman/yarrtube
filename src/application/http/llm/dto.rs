@@ -78,12 +78,12 @@ impl From<LlmModel> for AnthropicModelResponse {
     }
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct OpenRouterResponse {
     pub models: Vec<OpenRouterModelResponse>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct OpenRouterModelResponse {
     pub name: String,
     pub display_name: String,
