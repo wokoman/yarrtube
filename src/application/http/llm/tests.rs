@@ -1,7 +1,9 @@
 use super::*;
+use crate::domain::decision_engine::{DecisionModel, DecisionServer};
 use crate::domain::llm_server::{LlmModel, LlmServer};
+use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
-use dto::{AnthropicModelResponse, OllamaModelResponse};
+use dto::{AnthropicModelResponse, OllamaModelResponse, OpenRouterModelResponse, OpenRouterResponse};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -182,6 +184,35 @@ async fn it_should_answer_502_when_anthropic_cant_be_reached() {
     );
 }
 
+#[tokio::test]
+async fn it_should_list_openrouter_decision_models_in_the_listed_order() {
+    let repository = Arc::new(FakeDecisionRepository::new(vec![
+        decision_model("nace-ai/drex-max-v2", "Drex Max v2", 128_000),
+        decision_model("perplexity/pplx-decider-flash-v1.3:free", "Perplexity Decider Flash", 32_768),
+    ]));
+    let searcher = DecisionModelSearcher::new(repository, true);
+
+    let response = openrouter(searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(OpenRouterResponse {
+            models: vec![
+                OpenRouterModelResponse {
+                    name: "nace-ai/drex-max-v2".to_string(),
+                    display_name: "Drex Max v2".to_string(),
+                    context_window: 128_000,
+                },
+                OpenRouterModelResponse {
+                    name: "perplexity/pplx-decider-flash-v1.3:free".to_string(),
+                    display_name: "Perplexity Decider Flash".to_string(),
+                    context_window: 32_768,
+                },
+            ],
+        })
+    );
+}
+
 async fn get(
     llm_server_searcher: LlmServerSearcher,
     query: OllamaQuery,
@@ -217,5 +248,21 @@ fn anthropic_model(name: &str, display_name: &str) -> LlmModel {
         size_bytes: None,
         thinking: false,
         context_window: Some(1_000_000),
+    }
+}
+
+async fn openrouter(
+    decision_model_searcher: DecisionModelSearcher,
+) -> Result<OpenRouterResponse, ApiError> {
+    get_openrouter(State(decision_model_searcher))
+        .await
+        .map(|Json(response)| response)
+}
+
+fn decision_model(name: &str, display_name: &str, context_window: u32) -> DecisionModel {
+    DecisionModel {
+        name: name.to_string(),
+        display_name: display_name.to_string(),
+        context_window: Some(context_window),
     }
 }
