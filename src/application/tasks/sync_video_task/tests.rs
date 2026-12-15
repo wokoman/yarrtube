@@ -3709,6 +3709,7 @@ fn video_categorizer(database: Database) -> Arc<VideoCategorizer> {
         Arc::new(SqliteCategoryRepository::new(database.clone())),
         Arc::new(SqliteVideoCategoryVerdictRepository::new(database.clone())),
         Arc::new(SqliteVideoSummaryRepository::new(database.clone())),
+        Arc::new(SqliteVideoMetadataRepository::new(database.clone())),
         Arc::new(FakeLlmServerRepository::failing()),
         video_category_assigner(database.clone()),
         Arc::new(FixedClock(fixed_timestamp())),

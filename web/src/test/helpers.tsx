@@ -412,6 +412,7 @@ export function aPreferences(overrides: Partial<Preferences> = {}): Preferences 
     summaries_prompt: SHIPPED_PROMPT,
     summaries_prompt_is_default: true,
     categorization_enabled: false,
+    categorization_without_summary: false,
     categorization_model: 'qwen3:4b',
     categorization_context_length: 4096,
     categorization_context_length_is_auto: true,

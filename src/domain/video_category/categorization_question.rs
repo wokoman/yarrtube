@@ -3,6 +3,7 @@ use crate::domain::category::Category;
 use crate::domain::llm_server::{LlmChat, MIN_CHAT_TIMEOUT};
 use crate::domain::preferences::ContextLength;
 use crate::domain::video::{Video, VideoChapter};
+use crate::domain::video_metadata::VideoMetadata;
 use crate::domain::video_summary::SummaryText;
 use std::time::Duration;
 
@@ -18,6 +19,36 @@ pub const MIN_OUTPUT_TOKENS: u32 = 3072;
 /// about 11).
 const SLOWEST_TOKENS_PER_SECOND: u32 = 5;
 
+/// What the question tells the model about the video: its summary, or —
+/// a video that will never have one — its details.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CategorizationSubject {
+    Summary(SummaryText),
+    Details(VideoDetails),
+}
+
+/// The fields a video without a summary is judged from, cut as tagging
+/// cuts them: 1,500 characters of description, 15 YouTube tags.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VideoDetails {
+    pub description: String,
+    pub genre: String,
+    pub tags: Vec<String>,
+}
+
+impl VideoDetails {
+    pub fn of(metadata: Option<&VideoMetadata>) -> Self {
+        let _ = metadata;
+        Self::default()
+    }
+
+    /// No description and no YouTube tags: nothing to judge from. Genre
+    /// alone doesn't count.
+    pub fn is_empty(&self) -> bool {
+        true
+    }
+}
+
 /// What the model is asked about a video and some categories, in one call
 /// — see the `video-categorization` capability.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +57,7 @@ pub struct CategorizationQuestion {
     source_name: String,
     minutes: i64,
     chapters: Vec<VideoChapter>,
-    summary: String,
+    subject: CategorizationSubject,
     categories: Vec<Category>,
 }
 
@@ -34,7 +65,7 @@ impl CategorizationQuestion {
     pub fn new(
         video: &Video,
         source_name: &str,
-        summary: &SummaryText,
+        subject: &CategorizationSubject,
         categories: &[Category],
     ) -> Self {
         Self {
@@ -42,13 +73,16 @@ impl CategorizationQuestion {
             source_name: source_name.to_string(),
             minutes: video.download.duration_seconds().unwrap_or(0) / 60,
             chapters: video.chapters.found.clone().unwrap_or_default(),
-            summary: summary.as_str().to_string(),
+            subject: subject.clone(),
             categories: categories.to_vec(),
         }
     }
 
     /// The video's details, every category and what to answer.
     pub fn user_message(&self) -> String {
+        let CategorizationSubject::Summary(summary) = &self.subject else {
+            return String::new();
+        };
         format!(
             "Title: {}\nChannel: {}\nDuration: {} minutes\nChapters:\n{}\nSummary: {}\n\n\
              Categories:\n\n{}\n\n\
@@ -59,7 +93,7 @@ impl CategorizationQuestion {
             self.source_name,
             self.minutes,
             self.chapter_list(),
-            self.summary,
+            summary.as_str(),
             self.category_list(),
         )
     }

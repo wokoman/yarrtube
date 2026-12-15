@@ -26,6 +26,7 @@ pub struct PreferencesChange {
     /// `Some(None)` goes back to the shipped prompt.
     pub summaries_prompt: Option<Option<SummaryPrompt>>,
     pub categorization_enabled: Option<bool>,
+    pub categorization_without_summary: Option<bool>,
     pub categorization_model: Option<CategorizationModel>,
     /// `Some(None)` goes back to Auto.
     pub categorization_context_length: Option<Option<ContextLength>>,

@@ -422,6 +422,7 @@ export interface Preferences {
   anthropic_tagging_model: string
   anthropic_tagging_effort: Effort
   categorization_enabled: boolean
+  categorization_without_summary: boolean
   categorization_model: string
   /** The saved length, or what Auto sizes it to now. */
   categorization_context_length: number

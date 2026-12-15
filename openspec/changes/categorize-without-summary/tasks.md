@@ -2,7 +2,7 @@
 
 ## 1. Walking skeleton
 
-- [ ] 1.1 Create every type and signature from design.md's Types & Signatures in the files it names, and wire them end to end. Bodies return trivial values; no `todo!()`. Done when: `cargo build` succeeds and `scripts/run-tests.sh --lint --arch --web --rust` passes with no new tests. The pieces:
+- [x] 1.1 Create every type and signature from design.md's Types & Signatures in the files it names, and wire them end to end. Bodies return trivial values; no `todo!()`. Done when: `cargo build` succeeds and `scripts/run-tests.sh --lint --arch --web --rust` passes with no new tests. The pieces:
   - **Domain.** `CategorizationSettings.without_summary` (default `false`) and `PreferencesChange.categorization_without_summary`; `changes_categorization` ignores it; `Subtitles::wont_be_fetched` (returns `false`); `CategorizationSubject`, `VideoDetails::of` (returns `Default`) and `is_empty` (returns `true`) and `CategorizationQuestion::new` taking the subject; `CategorizationJob.subject`; `VideoCategorizer::new` taking `Arc<dyn VideoMetadataRepository>` and `subject` returning `Err(Skip::NotWanted("the video has no summary"))` for now; `VideoReconciler::categorization_wanted` unchanged.
   - **Infrastructure.** `StoredPreferences.categorization_without_summary` and its `From`/`Into` mapping; `serve.rs` and the test composition helpers (`sync_video_task/tests.rs`, `categorize_video_task/tests.rs`) pass the metadata repository to `VideoCategorizer::new`.
   - **HTTP.** The preferences `UpdatePreferencesRequest`, `PreferencesResponse` fields and their mapping.

@@ -46,6 +46,7 @@ use crate::infrastructure::repositories::sqlite_video_categories_repository::{
 use crate::infrastructure::repositories::sqlite_video_category_verdict_repository::{
     SqliteVideoCategoryVerdictRepository, VideoCategoryVerdictRepository,
 };
+use crate::infrastructure::repositories::sqlite_video_metadata_repository::SqliteVideoMetadataRepository;
 use crate::infrastructure::repositories::sqlite_video_repository::{
     SqliteVideoRepository, VideoRepository,
 };
@@ -959,6 +960,7 @@ fn it_should_not_keep_a_verdict_for_a_video_removed_while_it_was_stored() {
             Arc::new(SqliteCategoryRepository::new(db.database())),
             Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
             Arc::new(SqliteVideoSummaryRepository::new(db.database())),
+            Arc::new(SqliteVideoMetadataRepository::new(db.database())),
             llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]),
             VideoCategoryAssigner::new(
                 Arc::new(SqliteVideoRepository::new(db.database())),
@@ -2539,6 +2541,7 @@ fn categorize_video_task(
             Arc::new(SqliteCategoryRepository::new(db.database())),
             Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
             Arc::new(SqliteVideoSummaryRepository::new(db.database())),
+            Arc::new(SqliteVideoMetadataRepository::new(db.database())),
             llm,
             VideoCategoryAssigner::new(
                 Arc::new(SqliteVideoRepository::new(db.database())),

@@ -84,6 +84,7 @@ struct StoredPreferences {
     /// Only once the user saved one: missing reads as the shipped prompt.
     summaries_prompt: Option<String>,
     categorization_enabled: Option<bool>,
+    categorization_without_summary: Option<bool>,
     categorization_model: Option<String>,
     categorization_context_length: Option<i64>,
     categorization_temperature: Option<f64>,
@@ -128,6 +129,7 @@ impl From<&Preferences> for StoredPreferences {
                 .as_ref()
                 .map(|prompt| prompt.as_str().to_string()),
             categorization_enabled: Some(preferences.categorization.enabled),
+            categorization_without_summary: Some(preferences.categorization.without_summary),
             categorization_model: Some(preferences.categorization.model.as_str().to_string()),
             categorization_context_length: preferences
                 .categorization
@@ -232,6 +234,9 @@ impl From<StoredPreferences> for Preferences {
                 enabled: stored
                     .categorization_enabled
                     .unwrap_or(defaults.categorization.enabled),
+                without_summary: stored
+                    .categorization_without_summary
+                    .unwrap_or(defaults.categorization.without_summary),
                 model: stored
                     .categorization_model
                     .and_then(|model| CategorizationModel::new(model).ok())

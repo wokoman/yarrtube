@@ -63,6 +63,7 @@ fn preferences_change(request: UpdatePreferencesRequest) -> Result<PreferencesCh
             .map(|prompt| prompt.map(SummaryPrompt::new).transpose())
             .transpose()?,
         categorization_enabled: request.categorization_enabled,
+        categorization_without_summary: request.categorization_without_summary,
         categorization_model: request
             .categorization_model
             .map(CategorizationModel::new)
