@@ -481,4 +481,58 @@ mod tests {
         assert!(format!("{error:#}").contains("YARRTUBE_OPENROUTER_API_KEY isn't set"));
     }
 
+    #[test]
+    fn it_should_post_the_decision_with_model_state_and_questions() {
+        let mut server = mockito::Server::new();
+        let decisions = server
+            .mock("POST", "/decisions")
+            .match_header("authorization", "Bearer sk-or-test")
+            .match_body(mockito::Matcher::Json(serde_json::json!({
+                "model": "nace-ai/drex-max-v2",
+                "state": "Title: Crushing the Sicilian\nChannel: Some Channel\nDuration: 30 minutes\nChapters:\n1:05 Opening\nSummary: A summary.",
+                "questions": {
+                    "sicilian": {
+                        "type": "noul",
+                        "instructions": "The video is about sicilian.",
+                        "criteria": {"true": "It covers Sicilian.", "false": "It doesn't."}
+                    },
+                    "tech": {
+                        "type": "noul",
+                        "instructions": "The video is about tech."
+                    }
+                }
+            })))
+            .with_body(answers_body(serde_json::json!({
+                "sicilian": {"type": "noul", "noul": 0.91},
+                "tech": {"type": "noul", "noul": 0.12}
+            })))
+            .create();
+        let request = DecisionRequest {
+            model: "nace-ai/drex-max-v2".to_string(),
+            state: DecisionState {
+                title: "Crushing the Sicilian".to_string(),
+                channel: "Some Channel".to_string(),
+                minutes: 30,
+                chapters: vec![VideoChapter {
+                    start_seconds: 65,
+                    end_seconds: 120,
+                    title: "Opening".to_string(),
+                }],
+                summary: "A summary.".to_string(),
+            },
+            questions: vec![
+                question("sicilian", Some(DecisionCriteria {
+                    belongs: "It covers Sicilian.".to_string(),
+                    does_not_belong: "It doesn't.".to_string(),
+                })),
+                question("tech", None),
+            ],
+        };
+
+        let result = repository(&server).decide(&request);
+
+        assert_eq!(result.map(|_| ()).map_err(|e| e.to_string()), Ok(()));
+        decisions.assert();
+    }
+
 }
