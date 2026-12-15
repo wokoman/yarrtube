@@ -92,7 +92,7 @@ impl OpenAiLlmServerRepository {
             .map_err(Self::send_error)?;
         let status = response.status();
         if !status.is_success() {
-            return Self::failed(status, &Self::api_error(response)?);
+            return Self::failed(status, &Self::api_error(response));
         }
         let response: ChatResponse = response
             .json()
@@ -240,7 +240,7 @@ impl OpenAiLlmServerRepository {
         if status.is_success() {
             return Ok(response);
         }
-        let message = Self::api_error(response)?.message;
+        let message = Self::api_error(response).message;
         Err(match status {
             StatusCode::UNAUTHORIZED
             | StatusCode::PAYMENT_REQUIRED
@@ -290,10 +290,11 @@ impl OpenAiLlmServerRepository {
     }
 
     /// The server's error body, or the start of a body that isn't one (e.g. a
-    /// proxy's page) as its message.
-    fn api_error(response: reqwest::blocking::Response) -> anyhow::Result<ApiError> {
-        let body = response.text()?;
-        Ok(Self::parse_error_body(&body))
+    /// proxy's page) as its message. An unreadable body is empty, so the status
+    /// still decides how the failure is classified.
+    fn api_error(response: reqwest::blocking::Response) -> ApiError {
+        let body = response.text().unwrap_or_default();
+        Self::parse_error_body(&body)
     }
 
     fn parse_error_body(body: &str) -> ApiError {
@@ -804,6 +805,37 @@ mod tests {
                     "the LLM provider is unavailable: OpenAI-compatible server answered 403 Forbidden: Invalid API key".to_string()
                 )),
             ]
+        );
+    }
+
+    #[test]
+    fn it_should_keep_the_status_when_the_error_body_cant_be_read() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut request);
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 1000\r\n\r\npartial",
+            );
+        });
+        let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: format!("http://{address}/v1"),
+            api_key: None,
+        });
+
+        let result = repository.chat(&chat());
+        server.join().unwrap();
+
+        assert_eq!(
+            result.map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}"))),
+            Err((
+                true,
+                "the LLM provider is unavailable: OpenAI-compatible server answered 401 Unauthorized: "
+                    .to_string()
+            ))
         );
     }
 
