@@ -473,4 +473,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn it_should_report_the_check_unavailable_without_a_key() {
+        let error = OpenRouterDecisionsRepository::new(None).find().unwrap_err();
+
+        assert!(error.is::<DecisionEngineUnavailable>());
+        assert!(format!("{error:#}").contains("YARRTUBE_OPENROUTER_API_KEY isn't set"));
+    }
+
 }
