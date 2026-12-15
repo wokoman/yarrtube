@@ -361,3 +361,99 @@ impl ErrorBody {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::decision_engine::{
+        DecisionAnswer, DecisionCriteria, DecisionQuestion, DecisionRequest, DecisionState,
+    };
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::Duration;
+
+    fn repository(server: &mockito::Server) -> OpenRouterDecisionsRepository {
+        OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: server.url(),
+            api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
+        }))
+    }
+
+    fn state() -> DecisionState {
+        DecisionState {
+            title: "Crushing the Sicilian".to_string(),
+            channel: "Some Channel".to_string(),
+            minutes: 30,
+            chapters: vec![],
+            summary: "A summary.".to_string(),
+        }
+    }
+
+    fn question(key: &str, criteria: Option<DecisionCriteria>) -> DecisionQuestion {
+        DecisionQuestion {
+            key: key.to_string(),
+            instructions: format!("The video is about {key}."),
+            criteria,
+        }
+    }
+
+    fn request(questions: Vec<DecisionQuestion>) -> DecisionRequest {
+        DecisionRequest {
+            model: "nace-ai/drex-max-v2".to_string(),
+            state: state(),
+            questions,
+        }
+    }
+
+    fn error_body(message: &str) -> String {
+        serde_json::json!({"error": {"message": message}}).to_string()
+    }
+
+    fn answers_body(answers: serde_json::Value) -> String {
+        serde_json::json!({
+            "answers": answers,
+            "usage": {"input_tokens": 120, "output_tokens": 30, "cost": 0.0064},
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn it_should_list_decision_models_from_output_modalities_decisions() {
+        let mut server = mockito::Server::new();
+        let models = server
+            .mock("GET", "/models?output_modalities=decisions")
+            .match_header("authorization", "Bearer sk-or-test")
+            .with_body(
+                serde_json::json!({
+                    "data": [
+                        {"id": "nace-ai/drex-max-v2", "name": "Nace Drex Max v2", "context_length": 128000},
+                        {"id": "perplexity/pplx-decider-flash-v1.3:free", "name": "PPLX Decider Flash", "context_length": 65536},
+                    ]
+                })
+                .to_string(),
+            )
+            .create();
+
+        let result = repository(&server).find();
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Ok(DecisionServer {
+                models: vec![
+                    DecisionModel {
+                        name: "nace-ai/drex-max-v2".to_string(),
+                        display_name: "Nace Drex Max v2".to_string(),
+                        context_window: Some(128000),
+                    },
+                    DecisionModel {
+                        name: "perplexity/pplx-decider-flash-v1.3:free".to_string(),
+                        display_name: "PPLX Decider Flash".to_string(),
+                        context_window: Some(65536),
+                    },
+                ],
+            })
+        );
+        models.assert();
+    }
+
+}
