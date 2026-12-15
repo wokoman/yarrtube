@@ -535,4 +535,40 @@ mod tests {
         decisions.assert();
     }
 
+    #[test]
+    fn it_should_read_the_noul_probabilities_and_usage() {
+        let mut server = mockito::Server::new();
+        let _decisions = server
+            .mock("POST", "/decisions")
+            .with_body(answers_body(serde_json::json!({
+                "sicilian": {"type": "noul", "noul": 0.98, "confidence": 0.9},
+                "tech": {"type": "refusal"},
+                "other": {"type": "bool", "noul": 0.4}
+            })))
+            .create();
+        let request = request(vec![
+            question("sicilian", None),
+            question("tech", None),
+            question("missing", None),
+            question("other", None),
+        ]);
+
+        let reply = repository(&server).decide(&request).unwrap();
+
+        assert_eq!(
+            reply,
+            DecisionReply {
+                answers: vec![
+                    DecisionAnswer { key: "sicilian".to_string(), probability: Some(0.98) },
+                    DecisionAnswer { key: "tech".to_string(), probability: None },
+                    DecisionAnswer { key: "missing".to_string(), probability: None },
+                    DecisionAnswer { key: "other".to_string(), probability: None },
+                ],
+                input_tokens: 120,
+                output_tokens: 30,
+                cost_usd: Some(0.0064),
+            }
+        );
+    }
+
 }
