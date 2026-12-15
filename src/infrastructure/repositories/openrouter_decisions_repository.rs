@@ -708,4 +708,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn it_should_report_a_connect_error_as_unavailable() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let repo = OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: format!("http://{addr}"),
+            api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
+        }));
+
+        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+
+        assert!(error.is::<DecisionEngineUnavailable>(), "{error:#}");
+    }
+
 }
