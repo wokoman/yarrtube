@@ -3065,7 +3065,7 @@ fn it_should_give_up_on_the_eleventh_failed_decision_categorization() {
     );
     assert_eq!(
         SqliteVideoCategoriesRepository::new(db.database())
-            .find_many(&[video.id.clone()])
+            .find_many(std::slice::from_ref(&video.id))
             .unwrap(),
         vec![VideoCategories::none(video.id.clone())]
     );
