@@ -1057,6 +1057,55 @@ describe('AiSettingsView', () => {
     expect(within(engines).queryByRole('radio', { name: 'Decision model' })).not.toBeInTheDocument()
   })
 
+  it('it saves the decision engine and picked model and shows its settings', async () => {
+    const saved = onDecisions({
+      categorization_engine: 'chat',
+      openrouter_categorization_model: null,
+    })
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer({
+        models: [
+          anOpenRouterModel(),
+          anOpenRouterModel({
+            name: 'openai/gpt-6-luna-decisions',
+            display_name: 'GPT 6 Luna Decisions',
+          }),
+        ],
+      }),
+      'PATCH /api/preferences': {
+        ...saved,
+        categorization_engine: 'decisions',
+        openrouter_categorization_model: 'nace-ai/drex-max-v2',
+      },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'Decision model' }))
+    const model = await screen.findByRole('combobox', { name: 'Categorization model' })
+    await user.selectOptions(model, 'nace-ai/drex-max-v2')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([
+      {
+        categorization_engine: 'decisions',
+        openrouter_categorization_model: 'nace-ai/drex-max-v2',
+      },
+    ])
+    const card = within(screen.getByRole('group', { name: 'Categorization' }))
+    expect(card.getByText('Model')).toBeInTheDocument()
+    expect(card.getByRole('spinbutton', { name: 'Threshold' })).toBeInTheDocument()
+    expect(card.getByRole('button', { name: /^Prompt/ })).toBeInTheDocument()
+    expect(card.queryByRole('radiogroup', { name: 'Categorization effort' })).not.toBeInTheDocument()
+    expect(
+      card.queryByRole('button', { name: 'Advanced categorization settings' }),
+    ).not.toBeInTheDocument()
+    expect(card.queryByRole('switch', { name: 'Categorization thinking' })).not.toBeInTheDocument()
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
