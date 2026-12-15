@@ -2704,6 +2704,41 @@ fn decision_failed_verdict(video: &Video, category: &Category) -> VideoCategoryV
     }
 }
 
+#[test]
+fn it_should_wait_when_no_decision_model_is_saved() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, None);
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(FakeDecisionRepository::new(vec![decision_model(
+        "nace-ai/drex-max-v2",
+    )]));
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "no decision model is saved".to_string(),
+        })
+    );
+    assert_eq!(decision.find_calls(), 0);
+    assert!(decision.requests().is_empty());
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
