@@ -2440,6 +2440,35 @@ fn it_should_count_an_own_call_limit_stop_as_a_failed_attempt_on_anthropic() {
 }
 
 #[test]
+fn it_should_fall_back_per_category_without_dropping_thinking_on_openai() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    seed(
+        &db,
+        &video,
+        &[&prompted_category("AI news"), &prompted_category("Tech")],
+    );
+    SqlitePreferencesRepository::new(db.database())
+        .save(&openai_categorization_on())
+        .unwrap();
+    let llm = openai_replying(vec![
+        stopped_at_the_limit(),
+        reply(&answers(&[("AI news", NO)])),
+        reply(&answers(&[("Tech", YES)])),
+    ]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        asked_categories(&llm),
+        vec![vec!["AI news", "Tech"], vec!["AI news"], vec!["Tech"]]
+    );
+    assert_eq!(thinking_asked(&llm), vec![false, false, false]);
+}
+
+#[test]
 fn it_should_wait_when_anthropic_is_unavailable_for_categorization() {
     let db = TestDatabase::new();
     let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
