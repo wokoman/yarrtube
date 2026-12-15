@@ -749,9 +749,15 @@ mod tests {
 
         let preferences = repository.find().unwrap().unwrap();
 
-        assert_eq!(preferences.categorization_engine, CategorizationEngine::Chat);
+        assert_eq!(
+            preferences.categorization_engine,
+            CategorizationEngine::Chat
+        );
         assert_eq!(preferences.openrouter.categorization_model, None);
-        assert_eq!(preferences.openrouter.categorization_threshold.value(), 0.55);
+        assert_eq!(
+            preferences.openrouter.categorization_threshold.value(),
+            0.55
+        );
         assert_eq!(preferences, Preferences::default());
     }
 

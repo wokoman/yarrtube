@@ -6,7 +6,6 @@ use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
 use crate::domain::channel_video::ChannelVideo;
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::playlist::PlaylistPath;
-use crate::domain::shared::{Quality, ReconcileInterval};
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel,
     CategorizationSettings, OpenRouterSettings, PlaylistOrder, PlaylistWatched,
@@ -14,6 +13,7 @@ use crate::domain::preferences::{
     TaggingSettings, Threshold,
 };
 use crate::domain::services::{PlexEpisodeFinder, PlexLabelSyncer, VideoOwnerFinder};
+use crate::domain::shared::{Quality, ReconcileInterval};
 use crate::domain::task::{ScheduledTask, Task, TaskStatus};
 use crate::domain::video::{StepState, Video, VideoId, YoutubeVideoId};
 use crate::domain::video_category::{
@@ -2280,7 +2280,9 @@ async fn it_should_save_the_decisions_engine_and_settings() {
         Some(Preferences {
             categorization_engine: CategorizationEngine::Decisions,
             openrouter: OpenRouterSettings {
-                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap()
+                ),
                 categorization_threshold: Threshold::new(0.62).unwrap(),
             },
             ..Preferences::default()
@@ -2323,7 +2325,10 @@ async fn it_should_reject_the_decisions_engine_without_a_model() {
 
     let response = update(preferences_updater, request).await;
 
-    assert_eq!(response, Err(ApiError::bad_request("Pick a decision model")));
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request("Pick a decision model"))
+    );
     assert_eq!(repository.find().unwrap(), None);
 }
 
@@ -2345,9 +2350,15 @@ async fn it_should_reject_categorization_on_with_decisions_without_a_model() {
 
     let response = update(preferences_updater, request).await;
 
-    assert_eq!(response, Err(ApiError::bad_request("Pick a decision model")));
     assert_eq!(
-        repository.find().unwrap().map(|saved| saved.categorization.enabled),
+        response,
+        Err(ApiError::bad_request("Pick a decision model"))
+    );
+    assert_eq!(
+        repository
+            .find()
+            .unwrap()
+            .map(|saved| saved.categorization.enabled),
         Some(false)
     );
 }
@@ -2360,7 +2371,9 @@ async fn it_should_allow_clearing_the_decision_model_while_categorization_is_off
         .save(&Preferences {
             categorization_engine: CategorizationEngine::Decisions,
             openrouter: OpenRouterSettings {
-                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
                 ..OpenRouterSettings::default()
             },
             ..Preferences::default()
@@ -2454,7 +2467,9 @@ async fn it_should_reset_failed_verdicts_when_the_engine_changes() {
     repository
         .save(&Preferences {
             openrouter: OpenRouterSettings {
-                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
                 ..OpenRouterSettings::default()
             },
             ..Preferences::default()
@@ -2484,9 +2499,7 @@ async fn it_should_reset_failed_verdicts_when_the_engine_changes() {
     update(preferences_updater, request).await.unwrap();
 
     assert_eq!(
-        verdict_repository
-            .find_many(&[verdict_video_id()])
-            .unwrap(),
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
         vec![]
     );
     assert_eq!(
@@ -2508,7 +2521,9 @@ async fn it_should_reset_failed_verdicts_when_the_decision_model_changes() {
         .save(&Preferences {
             categorization_engine: CategorizationEngine::Decisions,
             openrouter: OpenRouterSettings {
-                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
                 ..OpenRouterSettings::default()
             },
             ..Preferences::default()
@@ -2538,13 +2553,14 @@ async fn it_should_reset_failed_verdicts_when_the_decision_model_changes() {
     update(preferences_updater, request).await.unwrap();
 
     assert_eq!(
-        verdict_repository
-            .find_many(&[verdict_video_id()])
-            .unwrap(),
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
         vec![]
     );
     assert_eq!(
-        video_repository.find(&video.id).unwrap().map(|video| video.categorization),
+        video_repository
+            .find(&video.id)
+            .unwrap()
+            .map(|video| video.categorization),
         Some(StepState::pending())
     );
 }
@@ -2577,13 +2593,14 @@ async fn it_should_reset_failed_verdicts_when_the_decision_threshold_changes() {
     update(preferences_updater, request).await.unwrap();
 
     assert_eq!(
-        verdict_repository
-            .find_many(&[verdict_video_id()])
-            .unwrap(),
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
         vec![]
     );
     assert_eq!(
-        video_repository.find(&video.id).unwrap().map(|video| video.categorization),
+        video_repository
+            .find(&video.id)
+            .unwrap()
+            .map(|video| video.categorization),
         Some(StepState::pending())
     );
 }
@@ -2621,9 +2638,7 @@ async fn it_should_move_a_video_out_of_a_category_when_the_threshold_is_raised()
     update(preferences_updater, request).await.unwrap();
 
     assert_eq!(
-        verdict_repository
-            .find_many(&[verdict_video_id()])
-            .unwrap(),
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
         vec![VideoCategoryVerdict {
             verdict: Verdict::No,
             ..stored
@@ -2645,7 +2660,9 @@ async fn it_should_move_a_video_into_a_category_when_the_threshold_is_lowered() 
         .save(&Preferences {
             categorization_engine: CategorizationEngine::Decisions,
             openrouter: OpenRouterSettings {
-                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
                 categorization_threshold: Threshold::new(0.70).unwrap(),
             },
             ..Preferences::default()
@@ -2674,9 +2691,7 @@ async fn it_should_move_a_video_into_a_category_when_the_threshold_is_lowered() 
     update(preferences_updater, request).await.unwrap();
 
     assert_eq!(
-        verdict_repository
-            .find_many(&[verdict_video_id()])
-            .unwrap(),
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
         vec![VideoCategoryVerdict {
             verdict: Verdict::Yes,
             ..stored
@@ -2907,11 +2922,7 @@ fn openrouter_preferences_updater(
 }
 
 /// A category `tech` and a channel holding `verdict_video_id()`.
-fn seed_decision_source(
-    db: &TestDatabase,
-    category_id: &CategoryId,
-    video: &Video,
-) -> Category {
+fn seed_decision_source(db: &TestDatabase, category_id: &CategoryId, video: &Video) -> Category {
     let category = Category {
         id: category_id.clone(),
         name: CategoryName::new("Tech").unwrap(),

@@ -3,7 +3,9 @@ use crate::domain::decision_engine::DecisionModel;
 use crate::domain::llm_server::{LlmModel, LlmServer};
 use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
-use dto::{AnthropicModelResponse, OllamaModelResponse, OpenRouterModelResponse, OpenRouterResponse};
+use dto::{
+    AnthropicModelResponse, OllamaModelResponse, OpenRouterModelResponse, OpenRouterResponse,
+};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -188,7 +190,11 @@ async fn it_should_answer_502_when_anthropic_cant_be_reached() {
 async fn it_should_list_openrouter_decision_models_in_the_listed_order() {
     let repository = Arc::new(FakeDecisionRepository::new(vec![
         decision_model("nace-ai/drex-max-v2", "Drex Max v2", 128_000),
-        decision_model("perplexity/pplx-decider-flash-v1.3:free", "Perplexity Decider Flash", 32_768),
+        decision_model(
+            "perplexity/pplx-decider-flash-v1.3:free",
+            "Perplexity Decider Flash",
+            32_768,
+        ),
     ]));
     let searcher = DecisionModelSearcher::new(repository, true);
 

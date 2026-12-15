@@ -168,7 +168,6 @@ impl OpenRouterDecisionsRepository {
         self.call_timeout = timeout;
         self
     }
-
 }
 
 impl DecisionRepository for OpenRouterDecisionsRepository {
@@ -465,10 +464,7 @@ mod tests {
 
     #[test]
     fn it_should_fail_the_check_on_an_answer_that_isnt_the_api() {
-        let bodies = [
-            "not json",
-            r#"{"data": [{"id": "x"}]}"#,
-        ];
+        let bodies = ["not json", r#"{"data": [{"id": "x"}]}"#];
         for body in bodies {
             let mut server = mockito::Server::new();
             let _models = server
@@ -528,10 +524,13 @@ mod tests {
                 summary: "A summary.".to_string(),
             },
             questions: vec![
-                question("sicilian", Some(DecisionCriteria {
-                    belongs: "It covers Sicilian.".to_string(),
-                    does_not_belong: "It doesn't.".to_string(),
-                })),
+                question(
+                    "sicilian",
+                    Some(DecisionCriteria {
+                        belongs: "It covers Sicilian.".to_string(),
+                        does_not_belong: "It doesn't.".to_string(),
+                    }),
+                ),
                 question("tech", None),
             ],
         };
@@ -566,10 +565,22 @@ mod tests {
             reply,
             DecisionReply {
                 answers: vec![
-                    DecisionAnswer { key: "sicilian".to_string(), probability: Some(0.98) },
-                    DecisionAnswer { key: "tech".to_string(), probability: None },
-                    DecisionAnswer { key: "missing".to_string(), probability: None },
-                    DecisionAnswer { key: "other".to_string(), probability: None },
+                    DecisionAnswer {
+                        key: "sicilian".to_string(),
+                        probability: Some(0.98)
+                    },
+                    DecisionAnswer {
+                        key: "tech".to_string(),
+                        probability: None
+                    },
+                    DecisionAnswer {
+                        key: "missing".to_string(),
+                        probability: None
+                    },
+                    DecisionAnswer {
+                        key: "other".to_string(),
+                        probability: None
+                    },
                 ],
                 input_tokens: 120,
                 output_tokens: 30,
@@ -600,7 +611,10 @@ mod tests {
                 .decide(&request(vec![question("tech", None)]))
                 .unwrap_err();
 
-            assert!(error.is::<DecisionEngineUnavailable>(), "{status}: {error:#}");
+            assert!(
+                error.is::<DecisionEngineUnavailable>(),
+                "{status}: {error:#}"
+            );
         }
     }
 
@@ -610,7 +624,9 @@ mod tests {
         let _decisions = server
             .mock("POST", "/decisions")
             .with_status(400)
-            .with_body(error_body("Invalid question type: noul is not supported by this model"))
+            .with_body(error_body(
+                "Invalid question type: noul is not supported by this model",
+            ))
             .create();
 
         let error = repository(&server)
@@ -651,7 +667,9 @@ mod tests {
             api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
         }))
         .with_call_timeout(Duration::from_millis(100));
-        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        let error = repo
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
         handle.join().unwrap();
         assert!(error.is::<DecisionCallRejected>(), "timeout: {error:#}");
 
@@ -666,7 +684,9 @@ mod tests {
             api_url: format!("http://{addr}"),
             api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
         }));
-        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        let error = repo
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
         handle.join().unwrap();
         assert!(error.is::<DecisionCallRejected>(), "dropped: {error:#}");
     }
@@ -675,10 +695,7 @@ mod tests {
     fn it_should_report_an_answer_that_isnt_the_decisions_api_as_rejected() {
         for body in ["not json", r#"{"usage": {"input_tokens": 1}}"#] {
             let mut server = mockito::Server::new();
-            let _decisions = server
-                .mock("POST", "/decisions")
-                .with_body(body)
-                .create();
+            let _decisions = server.mock("POST", "/decisions").with_body(body).create();
 
             let error = repository(&server)
                 .decide(&request(vec![question("tech", None)]))
@@ -690,7 +707,11 @@ mod tests {
 
     #[test]
     fn it_should_report_a_rate_limit_or_server_error_as_a_server_fault() {
-        for (status, message) in [(429, "Rate limit exceeded"), (500, "Internal error"), (503, "Unavailable")] {
+        for (status, message) in [
+            (429, "Rate limit exceeded"),
+            (500, "Internal error"),
+            (503, "Unavailable"),
+        ] {
             let mut server = mockito::Server::new();
             let _decisions = server
                 .mock("POST", "/decisions")
@@ -704,7 +725,11 @@ mod tests {
 
             assert!(!error.is::<DecisionEngineUnavailable>());
             assert!(!error.is::<DecisionCallRejected>());
-            assert!(error.to_string().contains(&format!("OpenRouter answered {status}")));
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("OpenRouter answered {status}"))
+            );
         }
     }
 
@@ -718,7 +743,9 @@ mod tests {
             api_key: OpenRouterApiKey::new("sk-or-test".to_string()),
         }));
 
-        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        let error = repo
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
 
         assert!(error.is::<DecisionEngineUnavailable>(), "{error:#}");
     }
@@ -743,7 +770,9 @@ mod tests {
             api_url: server.url(),
             api_key: OpenRouterApiKey::new(secret.to_string()),
         }));
-        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        let error = repo
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
         assert!(!format!("{error:#}").contains(secret));
         assert!(!error.to_string().contains(secret));
 
@@ -751,15 +780,12 @@ mod tests {
         let error = repo.find().unwrap_err();
         assert!(!format!("{error:#}").contains(secret));
     }
-
 }
 
 #[cfg(test)]
 mod openrouter_contract_tests {
     use super::*;
-    use crate::domain::decision_engine::{
-        DecisionQuestion, DecisionRequest, DecisionState,
-    };
+    use crate::domain::decision_engine::{DecisionQuestion, DecisionRequest, DecisionState};
 
     #[test]
     #[ignore = "real OpenRouter: run scripts/run-tests.sh --contract"]

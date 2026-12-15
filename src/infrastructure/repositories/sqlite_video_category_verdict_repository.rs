@@ -546,10 +546,7 @@ mod tests {
 
         let found = repository.find_many(&[video_id("rec1"), video_id("rec2")]);
 
-        assert_eq!(
-            found.map_err(|e| e.to_string()),
-            Ok(vec![decision, chat])
-        );
+        assert_eq!(found.map_err(|e| e.to_string()), Ok(vec![decision, chat]));
     }
 
     #[test]

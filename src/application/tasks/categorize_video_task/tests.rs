@@ -3,17 +3,17 @@ use crate::application::tasks::log_capture::{captured_info_lines, captured_log_l
 use crate::domain::category::{Category, CategoryColor, CategoryName, CategoryPrompt};
 use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
 use crate::domain::channel_video::ChannelVideo;
+use crate::domain::decision_engine::{DecisionAnswer, DecisionModel, DecisionReply};
 use crate::domain::event::{DomainEvent, ScheduledEvent};
 use crate::domain::llm_server::{
     Effort, LlmChat, LlmConnection, LlmModel, LlmReply, LlmServer, MIN_CHAT_TIMEOUT, OllamaUrl,
 };
 use crate::domain::playlist::PlaylistPath;
-use crate::domain::decision_engine::{DecisionAnswer, DecisionModel, DecisionReply};
 use crate::domain::preferences::SummaryModel;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel,
-    CategorizationPrompt, CategorizationSettings, ContextLength, OpenRouterSettings, Preferences,
-    SummarySettings, Temperature,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel, CategorizationPrompt,
+    CategorizationSettings, ContextLength, OpenRouterSettings, Preferences, SummarySettings,
+    Temperature,
 };
 use crate::domain::services::{CategorizationResetter, VideoCategoryAssigner, VideoOwnerFinder};
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -2540,13 +2540,13 @@ fn it_should_categorize_with_the_decision_model() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![decision_reply(&[
                 ("food", Some(0.55)),
                 ("sicilian", Some(0.54)),
                 ("tech", Some(0.9945)),
-            ]),
-        ]),
+            ])],
+        ),
     );
     let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
 
@@ -2749,9 +2749,8 @@ fn it_should_build_one_question_per_category_from_the_rules_and_prompt() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[("sicilian", Some(0.9))]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
     );
     let task = decision_categorize_video_task(&db, llm, decision.clone());
 
@@ -2759,11 +2758,23 @@ fn it_should_build_one_question_per_category_from_the_rules_and_prompt() {
 
     let question = &decision.requests()[0].questions[0];
     assert_eq!(question.key, "sicilian");
-    assert!(question.instructions.starts_with("Does this YouTube video belong in the category \"Sicilian\"?"));
+    assert!(
+        question
+            .instructions
+            .starts_with("Does this YouTube video belong in the category \"Sicilian\"?")
+    );
     assert!(question.instructions.contains("Online chess games."));
     assert!(question.instructions.contains("Rules:"));
-    assert!(question.instructions.contains("- Use only the details given. The video may be in any language."));
-    assert!(!question.instructions.contains("You decide which categories"));
+    assert!(
+        question
+            .instructions
+            .contains("- Use only the details given. The video may be in any language.")
+    );
+    assert!(
+        !question
+            .instructions
+            .contains("You decide which categories")
+    );
     assert_eq!(
         question.criteria,
         Some(crate::domain::decision_engine::DecisionCriteria {
@@ -2782,16 +2793,19 @@ fn it_should_put_the_whole_prompt_in_instructions_without_belongs_lines() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[("sicilian", Some(0.9))]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
     );
     let task = decision_categorize_video_task(&db, llm, decision.clone());
 
     run(&task, &video).unwrap();
 
     let question = &decision.requests()[0].questions[0];
-    assert!(question.instructions.contains("The video is about Sicilian."));
+    assert!(
+        question
+            .instructions
+            .contains("The video is about Sicilian.")
+    );
     assert_eq!(question.criteria, None);
 }
 
@@ -2813,16 +2827,19 @@ fn it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading() {
         .unwrap();
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[("sicilian", Some(0.9))]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
     );
     let task = decision_categorize_video_task(&db, llm, decision.clone());
 
     run(&task, &video).unwrap();
 
     let question = &decision.requests()[0].questions[0];
-    assert!(question.instructions.contains("Saved rubric without heading."));
+    assert!(
+        question
+            .instructions
+            .contains("Saved rubric without heading.")
+    );
     assert!(!question.instructions.contains("Rules:"));
     assert_eq!(question.criteria, None);
 }
@@ -2831,17 +2848,17 @@ fn it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading() {
 fn it_should_suffix_colliding_question_keys() {
     let db = TestDatabase::new();
     let video = summarized_video();
-    let (upper, lower) = (
-        prompted_category("AI-News"),
-        prompted_category("AI News"),
-    );
+    let (upper, lower) = (prompted_category("AI-News"), prompted_category("AI News"));
     seed(&db, &video, &[&upper, &lower]);
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[("ai_news", Some(0.9)), ("ai_news_2", Some(0.1))]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![decision_reply(&[
+                ("ai_news", Some(0.9)),
+                ("ai_news_2", Some(0.1)),
+            ])],
+        ),
     );
     let task = decision_categorize_video_task(&db, llm, decision.clone());
 
@@ -2866,10 +2883,12 @@ fn it_should_ask_a_refused_question_alone_and_store_the_others() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[("sicilian", Some(0.91)), ("tech", None)]),
-            decision_reply(&[("tech", None)]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![
+                decision_reply(&[("sicilian", Some(0.91)), ("tech", None)]),
+                decision_reply(&[("tech", None)]),
+            ],
+        ),
     );
     let task = decision_categorize_video_task(&db, llm, decision.clone());
 
@@ -2912,11 +2931,13 @@ fn it_should_fall_back_per_category_when_the_decision_request_is_rejected() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            Err(rejected_error()),
-            decision_reply(&[("food", Some(0.8))]),
-            decision_reply(&[("tech", Some(0.2))]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![
+                Err(rejected_error()),
+                decision_reply(&[("food", Some(0.8))]),
+                decision_reply(&[("tech", Some(0.2))]),
+            ],
+        ),
     );
     let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
 
@@ -2958,9 +2979,8 @@ fn it_should_count_a_rejected_single_decision_request_as_a_failed_attempt() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            Err(rejected_error()),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![Err(rejected_error())]),
     );
     let task = decision_categorize_video_task(&db, llm, decision.clone());
 
@@ -3014,9 +3034,8 @@ fn it_should_give_up_on_the_eleventh_failed_decision_categorization() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            Err(rejected_error()),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![Err(rejected_error())]),
     );
     let task = decision_categorize_video_task(&db, llm, decision);
 
@@ -3103,7 +3122,9 @@ fn it_should_wait_when_the_decision_model_isnt_listed() {
     seed(&db, &video, &[&prompted_category("Tech")]);
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
-    let decision = Arc::new(FakeDecisionRepository::new(vec![decision_model("other/model")]));
+    let decision = Arc::new(FakeDecisionRepository::new(vec![decision_model(
+        "other/model",
+    )]));
     let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
 
     let result = run(&task, &video);
@@ -3131,9 +3152,8 @@ fn it_should_count_a_decision_server_fault_as_a_failed_attempt() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            Err(anyhow::anyhow!("503 service unavailable")),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![Err(anyhow::anyhow!("503 service unavailable"))]),
     );
     let task = decision_categorize_video_task(&db, llm, decision);
 
@@ -3174,9 +3194,8 @@ fn it_should_log_the_decision_verdict_with_its_probability() {
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
-        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
-            decision_reply(&[("tech", Some(0.97))]),
-        ]),
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("tech", Some(0.97))])]),
     );
     let task = decision_categorize_video_task(&db, llm, decision);
 

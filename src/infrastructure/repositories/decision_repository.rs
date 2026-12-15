@@ -39,10 +39,7 @@ impl FakeDecisionRepository {
     }
 
     pub fn with_replies(self, replies: Vec<anyhow::Result<DecisionReply>>) -> Self {
-        self.replies
-            .lock()
-            .unwrap()
-            .extend(replies);
+        self.replies.lock().unwrap().extend(replies);
         self
     }
 
