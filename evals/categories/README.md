@@ -71,11 +71,12 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think      # again with t
   model, or no connection, stops the run, resumed with `--run`. The provider
   is fixed when a run starts, as with Anthropic.
 - **No summary**: `--no-summary`, with `--batch`, asks as the app does for a
-  video that will never have a summary: the details tagging uses (`description`,
-  `genre` and `tags` of a video in `videos.json`, or empty and `(none)` when
-  the file has none) instead of the summary, and a line saying there is no
-  summary. Videos without a summary in `videos.json` are asked about too. The
-  run's mode is fixed when it starts.
+  video that will never have a summary: the details tagging uses (`description`
+  cut to 500 characters, `genre` and the first 15 `tags` of a video in
+  `videos.json`, or empty and `(none)` when the file has none) instead of the
+  summary, and the same line saying there is no summary. Videos without a
+  summary in `videos.json` are asked about too. The run's mode is fixed when
+  it starts.
 - **Batch**: `--batch` asks as the app does: every category in one call per
   video, with prompt [`v2-batch`](../../prompts/categorization/v2-batch.md)
   and a schema keyed by category name. `num_ctx` is the app's Auto for the

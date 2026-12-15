@@ -215,8 +215,9 @@ def openai_chat(model, system, user, fmt, max_out, timeout):
     body = {"model": model, "max_tokens": max_out,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     if fmt:
-        body["response_format"] = {"type": "json_schema", "strict": True,
-                                   "json_schema": {"name": "answer", "schema": fmt}}
+        body["response_format"] = {"type": "json_schema",
+                                   "json_schema": {"name": "answer", "strict": True,
+                                                   "schema": closed(fmt)}}
     headers = {"Content-Type": "application/json"}
     key = os.environ.get(OPENAI_KEY)
     if key:

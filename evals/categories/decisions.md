@@ -23,12 +23,11 @@ openai` against oddin-llm (`https://llm.oddin.gg/v1`):
 [`with a summary`](results/2026-12-15_1941_prompt-v2-batch_deepseek-v4.1-flash_openai_batch/report.md)
 (58 videos, the 2 without a summary skipped) and
 [`--no-summary`](results/2026-12-15_1937_prompt-v2-batch_deepseek-v4.1-flash_openai_batch_no-summary/report.md)
-(60 videos, the message the app sends for a video that will never have a
-summary: description, genre and YouTube tags instead of the summary, and the
-line saying there is no summary). `videos.json` holds no description, genre or
-tags, so the no-summary message carried only the title, channel, length and
-chapters; a real video adds those three fields, so this is the pessimistic
-case.
+(60 videos). This run measured the case the app now skips, not eligible
+videos: `videos.json` holds no description, genre or tags, so the message
+carried only the title, channel, length and chapters. A real eligible video
+also sends its stored description, genre and YouTube tags, which this run
+didn't measure; those need adding to `videos.json`.
 
 Wrong / missed / errors on the same 58 videos. Pass needs at most 1 wrong and
 no errors:
@@ -53,9 +52,9 @@ no errors:
 
 - **Decision: the no-summary path is worth shipping, as an opt-in
   (`categorize-without-summary`), skipping a video with neither a description
-  nor YouTube tags.** Without a summary the model makes 2 more
-  wrong and 3 more missed answers and passes 7 of 9 categories instead of 8
-  (AI news and Coding tutorials fail). The misses come from titles that don't
+  nor YouTube tags.** On title, channel, length and chapters alone the model
+  makes 2 more wrong and 3 more missed answers and passes 7 of 9 categories
+  instead of 8 (AI news and Coding tutorials fail). The misses come from titles that don't
   name the opening or the tool (three Jobava London games, `/wayfinder`, "De
   20 minutos a 1 segundo"), the wrongs are the same kind the with-summary run
   makes. On the 2 videos without a summary in `videos.json` it answered Chess

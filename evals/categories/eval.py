@@ -52,7 +52,10 @@ Answer in JSON with one entry per category, keyed by its name: "reason", one sen
 covers and how it fits that category, then "belongs", true or false."""
 # --no-summary mirrors the app's message for a video that will never have a
 # summary: the details tagging uses (description, genre, YouTube tags) instead
-# of the summary, and the note telling the model there is none.
+# of the summary, and the note telling the model there is none. The app stores
+# the description cut to 500 characters and sends the first 15 tags.
+PLOT_CHARS = 500
+YOUTUBE_TAGS = 15
 BATCH_USER_NO_SUMMARY = """Title: {title}
 Channel: {channel}
 Duration: {minutes} minutes
@@ -61,8 +64,8 @@ Chapters:
 Description: {description}
 Genre: {genre}
 YouTube tags: {youtube_tags}
-No summary: this video has no subtitles, so there is no summary. Decide from the details above, and answer \
-belongs false when they aren't enough to tell.
+No summary: this video has no subtitles, so there is no summary. Answer \
+"belongs" false when these details aren't enough to tell.
 
 Categories:
 
@@ -208,11 +211,11 @@ def batch_user_message(video, categories, no_summary=False):
     chapters = "\n".join(f"{summaries_eval.clock(c['start_seconds'])} {c['title']}" for c in video["chapters"])
     listed = "\n\n".join(f"### {name}\n{prompt}" for name, prompt in categories.items())
     if no_summary:
-        tags = ", ".join(video.get("tags") or []) or "(none)"
+        tags = ", ".join((video.get("tags") or [])[:YOUTUBE_TAGS]) or "(none)"
         return fill(BATCH_USER_NO_SUMMARY, title=video["title"], channel=video["channel"],
                     minutes=video["duration_seconds"] // 60, chapter_list=chapters or "(none)",
-                    description=video.get("description") or "", genre=video.get("genre") or "",
-                    youtube_tags=tags, category_list=listed)
+                    description=(video.get("description") or "")[:PLOT_CHARS],
+                    genre=video.get("genre") or "", youtube_tags=tags, category_list=listed)
     return fill(BATCH_USER, title=video["title"], channel=video["channel"], minutes=video["duration_seconds"] // 60,
                 chapter_list=chapters or "(none)", summary=video["summary"], category_list=listed)
 
@@ -329,8 +332,9 @@ def reusable_rows(run_id, meta):
     settings = json.load(open(os.path.join(source, "run.json")))
     keys = ["model", "think", "temperature", "num_ctx", "max_output", "system_sha", "batch", "fallback"]
     keys += ["effort"] if meta.get("provider") == "anthropic" else []  # effort means nothing to Ollama
-    keys += ["no_summary"]
     if any(settings.get(k) != meta.get(k) for k in keys) or provider(settings) != provider(meta):
+        sys.exit(f"--reuse: {run_id} has other settings")
+    if settings.get("no_summary", False) != meta.get("no_summary", False):  # runs from before the flag have it off
         sys.exit(f"--reuse: {run_id} has other settings")
     return {(r["video"], r["category"], r["prompt_sha"]): r for r in jsonl(os.path.join(source, "verdicts.jsonl"))
             if "error" not in r}
