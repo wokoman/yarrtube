@@ -30,8 +30,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tracing::{error, info, warn};
 
-const ANTHROPIC_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
-const OPENAI_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
+const HOSTED_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
 
 /// What every call of one generation shares.
 struct SummaryJob {
@@ -76,7 +75,7 @@ impl SummaryCall {
             context_length: ContextLength::of_window(
                 listed.context_window.or(Some(UNLISTED_WINDOW)),
             ),
-            max_output_tokens: ANTHROPIC_SUMMARY_MAX_OUTPUT_TOKENS,
+            max_output_tokens: HOSTED_SUMMARY_MAX_OUTPUT_TOKENS,
             temperature: 0.0,
             thinking: false,
             effort: settings.summaries_effort,
@@ -91,7 +90,7 @@ impl SummaryCall {
             context_length: ContextLength::of_window(
                 listed.context_window.or(Some(UNLISTED_WINDOW)),
             ),
-            max_output_tokens: OPENAI_SUMMARY_MAX_OUTPUT_TOKENS,
+            max_output_tokens: HOSTED_SUMMARY_MAX_OUTPUT_TOKENS,
             temperature: 0.0,
             thinking: false,
             effort: settings.summaries_effort,
