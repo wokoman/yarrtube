@@ -2316,6 +2316,31 @@ async fn it_should_reject_the_decisions_engine_without_a_model() {
     assert_eq!(repository.find().unwrap(), None);
 }
 
+#[tokio::test]
+async fn it_should_reject_categorization_on_with_decisions_without_a_model() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            ..Preferences::default()
+        })
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        categorization_enabled: Some(true),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(response, Err(ApiError::bad_request("Pick a decision model")));
+    assert_eq!(
+        repository.find().unwrap().map(|saved| saved.categorization.enabled),
+        Some(false)
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
