@@ -2436,6 +2436,59 @@ async fn it_should_ignore_a_sent_openrouter_available() {
     );
 }
 
+#[tokio::test]
+async fn it_should_reset_failed_verdicts_when_the_engine_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                ..OpenRouterSettings::default()
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    verdict_repository
+        .save(&verdict("tech", Verdict::Failed))
+        .unwrap();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
