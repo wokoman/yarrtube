@@ -2739,6 +2739,40 @@ fn it_should_wait_when_no_decision_model_is_saved() {
     assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
 }
 
+#[test]
+fn it_should_build_one_question_per_category_from_the_rules_and_prompt() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let prompt = "Online chess games.\nBelongs: A real chess game played online.\nDoes not belong: Only a chess puzzle or news.";
+    let category = category_with_prompt("Sicilian", prompt);
+    seed(&db, &video, &[&category]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[("sicilian", Some(0.9))]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert_eq!(question.key, "sicilian");
+    assert!(question.instructions.starts_with("Does this YouTube video belong in the category \"Sicilian\"?"));
+    assert!(question.instructions.contains("Online chess games."));
+    assert!(question.instructions.contains("Rules:"));
+    assert!(question.instructions.contains("- Use only the details given. The video may be in any language."));
+    assert!(!question.instructions.contains("You decide which categories"));
+    assert_eq!(
+        question.criteria,
+        Some(crate::domain::decision_engine::DecisionCriteria {
+            belongs: "A real chess game played online.".to_string(),
+            does_not_belong: "Only a chess puzzle or news.".to_string(),
+        })
+    );
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
