@@ -4,8 +4,8 @@ use crate::domain::channel_video::ChannelVideo;
 use crate::domain::llm_server::{Effort, LlmChat, LlmModel, LlmReply, LlmServer, OllamaUrl};
 use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, ContextLength, Preferences, SummaryModel, TaggingModel,
-    TaggingSettings,
+    AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
+    TaggingModel, TaggingSettings,
 };
 use crate::domain::services::VideoOwnerFinder;
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -218,6 +218,35 @@ fn it_should_send_the_saved_anthropic_tagging_settings() {
         (chat.model.as_str(), chat.effort),
         ("claude-sonnet-5-5", Effort::Medium)
     );
+}
+
+#[test]
+fn it_should_tag_with_the_openai_model_and_effort() {
+    let db = TestDatabase::new();
+    let video = video();
+    seed(&db, &video);
+    save(
+        &db,
+        Preferences {
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings {
+                tagging_model: Some(TaggingModel::new("glm-5.3-flash").unwrap()),
+                tagging_effort: Effort::Medium,
+                ..OpenAiSettings::default()
+            },
+            ..ai_on()
+        },
+    );
+    let llm = llm(vec![reply(CHESS)]);
+
+    run(&task(&db, llm.clone()), &video).unwrap();
+
+    let chat = sent(&llm);
+    assert_eq!(
+        (chat.model.as_str(), chat.effort),
+        ("glm-5.3-flash", Effort::Medium)
+    );
+    assert_eq!(tags(&db)[0].model, "glm-5.3-flash");
 }
 
 #[test]
@@ -662,9 +691,14 @@ fn llm(replies: Vec<anyhow::Result<LlmReply>>) -> Arc<FakeLlmServerRepository> {
     };
     let server = LlmServer {
         version: None,
-        models: ["qwen3:4b", "gemma3:4b", "claude-sonnet-5-5"]
-            .map(model)
-            .to_vec(),
+        models: [
+            "qwen3:4b",
+            "gemma3:4b",
+            "claude-sonnet-5-5",
+            "glm-5.3-flash",
+        ]
+        .map(model)
+        .to_vec(),
     };
     Arc::new(FakeLlmServerRepository::new(server).with_replies(replies))
 }
