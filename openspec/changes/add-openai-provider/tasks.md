@@ -33,7 +33,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.16 `it_should_budget_from_32768_when_openai_lists_no_window`
 - [x] 2.17 `it_should_wait_when_no_openai_summaries_model_is_saved`: no call, status and attempts unchanged, +6 h.
 - [x] 2.18 `it_should_wait_when_the_openai_model_isnt_listed`
-- [ ] 2.19 `it_should_wait_when_openai_is_unavailable_during_a_call`
+- [x] 2.19 `it_should_wait_when_openai_is_unavailable_during_a_call`
 - [ ] 2.20 `it_should_categorize_with_the_openai_model_effort_and_schema`: 12285 max output for 9 categories.
 - [ ] 2.21 `it_should_fall_back_per_category_without_dropping_thinking_on_openai`
 - [ ] 2.22 `it_should_wait_when_openai_is_unavailable_for_categorization`
