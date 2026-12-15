@@ -29,9 +29,9 @@ exactly as today.
   `summaries_enabled` and `categorization_enabled`, and the category must
   still be pending for it.
 - **What the model is asked.** For a video with no summary the user message
-  keeps the title, channel, length and chapters and adds the description
-  (first 1,500 characters), genre and YouTube tags (first 15) — the fields
-  tagging uses, cut the same way — and a line saying the video has no
+  keeps the title, channel, length and chapters and adds the stored
+  description (at most 500 characters), genre and YouTube tags (first 15) —
+  the fields tagging uses — and a line saying the video has no
   subtitles, so there is no summary, and to answer false when the details
   aren't enough. The `Summary:` line is omitted. The saved categorization
   prompt (or the shipped `v2-batch`) is the system message, unchanged; it

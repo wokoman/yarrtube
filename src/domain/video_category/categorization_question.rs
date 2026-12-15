@@ -28,9 +28,10 @@ pub enum CategorizationSubject {
     Details(VideoDetails),
 }
 
-/// The fields a video without a summary is judged from, cut as tagging
-/// cuts them: 1,500 characters of description, 15 YouTube tags. Built only
-/// by `of`, so it always has a description or YouTube tags to judge from.
+/// The fields a video without a summary is judged from: the stored
+/// description (at most 500 characters), its genre and its first 15
+/// YouTube tags — the same fields tagging uses. Built only by `of`, so it
+/// always has a description or YouTube tags to judge from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoDetails {
     description: String,
@@ -39,9 +40,9 @@ pub struct VideoDetails {
 }
 
 impl VideoDetails {
-    /// The metadata's description, genre and YouTube tags, cut as tagging
-    /// cuts them; `None` when it has neither a description nor YouTube tags
-    /// — genre alone doesn't count.
+    /// The metadata's stored description (at most 500 characters), genre
+    /// and first 15 YouTube tags; `None` when it has neither a description
+    /// nor YouTube tags — genre alone doesn't count.
     pub fn of(metadata: Option<&VideoMetadata>) -> Option<Self> {
         let metadata = metadata?;
         let description: String = metadata.plot.chars().take(DESCRIPTION_CHARS).collect();

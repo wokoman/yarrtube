@@ -3,7 +3,7 @@
 ## Review
 
 - Opt-in `categorization_without_summary`, default off, not on for everyone (decided with the user); flipping it resets and re-queues nothing, so it is ignored by `changes_categorization` like `categorization_enabled`.
-- A video without a summary qualifies only while its subtitles are settled and not Done (`Unavailable` or `Failed`), not `Pending`/`Retrying` (a summary may still arrive), and only with a non-empty YouTube description or YouTube tags; with neither it is skipped, not judged from title and chapters alone, because the 2026-12-15 eval showed that makes more wrong yeses. Genre alone doesn't count.
+- A video without a summary qualifies only while its subtitles are settled and not Done (`Unavailable` or `Failed`), not `Pending`/`Retrying` (a summary may still arrive), and only with a non-empty stored YouTube description (at most 500 characters) or YouTube tags; with neither it is skipped, not judged from title and chapters alone, because the 2026-12-15 eval showed that makes more wrong yeses. Genre alone doesn't count.
 - Sources still need both `summaries_enabled` and `categorization_enabled` (`owner.categorizes()`); no source-side change.
 - The "no summary" instruction lives in the code-built user message, not a new system prompt version; the shipped `v2-batch` already says "If the details aren't enough to tell, the answer is no", and saved prompts keep working.
 - Verdicts made without a summary stand if subtitles and a summary arrive later; removing a verdict re-asks it.
@@ -222,9 +222,10 @@ pub enum CategorizationSubject {
     Details(VideoDetails),
 }
 
-/// The fields a video without a summary is judged from, cut as tagging
-/// cuts them: 1,500 characters of description, 15 YouTube tags. Built only
-/// by `of`, so it always has a description or YouTube tags to judge from.
+/// The fields a video without a summary is judged from: the stored
+/// description (at most 500 characters), its genre and its first 15
+/// YouTube tags — the same fields tagging uses. Built only by `of`, so it
+/// always has a description or YouTube tags to judge from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoDetails {
     description: String,
@@ -307,7 +308,7 @@ pub struct PreferencesResponse {
 Sync decides:
 
 1. `sync_video` task → `VideoReconciler::schedule_steps(video, summaries_wanted, categorization_wanted, tagging_wanted)` → `categorization_wanted(video, owner)`:
-   - `preferences()` → `Preferences`; `preferences.categorization_available()`, `owner.categorizes()`
+   - `owner.categorizes()` (else `false`), then `preferences()` → `Preferences`; `preferences.categorization_available()`
    - `video.summary.status == Done` **or** (`preferences.categorization.without_summary` **and** `video.subtitles.wont_be_fetched()` **and** `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` is `Some`)
    - `video_categorizer.pending(video, owner)` → non-empty `Vec<Category>`
 2. `VideoSyncPlan::for_video(video, summaries_wanted, categorization_wanted, tagging_wanted, now)` → `Categorize` when `categorization_wanted && video.is_categorization_due(now)`
@@ -318,11 +319,12 @@ Categorization run:
 1. `categorize_video` task → `VideoCategorizer::categorize(video)`
 2. `prepare(video)`:
    - `preferences_repository.find()` → `Preferences`; `categorization_available()` else `Skip::NotWanted`
+   - `connection()`; `video_owner_finder.find(video)` → `owner.categorizes()` else `Skip::NotWanted` (before any summary or metadata read)
    - `subject(video, &preferences)`:
      - `summary.status == Done` → `video_summary_repository.find(video.id)` → `CategorizationSubject::Summary(text)` (error when missing, as today)
      - `preferences.categorization.without_summary && video.subtitles.wont_be_fetched()` → `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` → `Skip::NotWanted("the video has no description or tags")` when `None`, else `CategorizationSubject::Details(details)`
      - else `Skip::NotWanted("the video has no summary")`
-   - `video_owner_finder.find(video)` → `owner.categorizes()`; `pending(video, owner)` empty → `Skip::NothingPending` → `finish`
+   - `pending(video, owner)` empty → `Skip::NothingPending` → `finish`
    - `unchecked_call(&preferences)` → `CategorizationCall`; `check_server(&job)` → `LlmModel`; `checked(job, &model)`
 3. `ask_each(video, &job)` → `ask(video, job, categories, Call::First, Thinking::AsAsked)`:
    - `CategorizationQuestion::new(video, &job.owner.source_name, &job.subject, categories)`
@@ -351,7 +353,7 @@ Behaviour tests:
 12. `it_should_not_schedule_a_categorization_while_subtitles_are_still_pending` — `Pending` subtitles, opt-in on: `FetchSubtitles` scheduled when due, never `CategorizeVideo`.
 13. `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags` — `Unavailable` subtitles, opt-in on, a pending category and no metadata (or metadata with only a genre): nothing scheduled.
 14. `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_source_has_summaries_off` — channel with `summaries_enabled` `false` and `categorization_enabled` `true`, subtitles `Unavailable`, opt-in on: nothing scheduled.
-15. Web: `it hides the categorizing without subtitles switch while categorization is off` — the switch shows only while AI, summaries and categorization are on, and is off on a fresh install.
+15. Web: `it hides the categorizing without subtitles switch while categorization is off` — the switch shows only while summaries and categorization are on, is disabled while AI features are off, and is off on a fresh install; the Anthropic categorization settings test also sees it.
 16. Web: `it saves only categorization_without_summary when the switch is turned on` — turning it on names "Categorize videos without subtitles" in the save bar and sends a `PATCH /api/preferences` with only that field.
 
 Infrastructure tests, `SqlitePreferencesRepository`:
