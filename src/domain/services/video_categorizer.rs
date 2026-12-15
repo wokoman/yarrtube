@@ -279,6 +279,22 @@ impl VideoCategorizer {
         if video.summary.status != StepStatus::Done {
             return Err(Skip::NotWanted("the video has no summary"));
         }
+        let Some(owner) = self.video_owner_finder.find(video)? else {
+            return Err(Skip::NotWanted("the video has no channel or playlist"));
+        };
+        if !owner.categorizes() {
+            return Err(Skip::NotWanted(
+                "its channel or playlist has summaries or categorization off",
+            ));
+        }
+        let summary = self
+            .video_summary_repository
+            .find(&video.id)?
+            .context("the video has no summary")?;
+        let pending = self.pending(video, &owner)?;
+        if pending.is_empty() {
+            return Err(Skip::NothingPending);
+        }
         let (connection, call) = match preferences.categorization_engine {
             CategorizationEngine::Chat => {
                 let connection = preferences.connection().context("no Ollama URL is saved")?;
@@ -297,22 +313,6 @@ impl VideoCategorizer {
                 )
             }
         };
-        let Some(owner) = self.video_owner_finder.find(video)? else {
-            return Err(Skip::NotWanted("the video has no channel or playlist"));
-        };
-        if !owner.categorizes() {
-            return Err(Skip::NotWanted(
-                "its channel or playlist has summaries or categorization off",
-            ));
-        }
-        let summary = self
-            .video_summary_repository
-            .find(&video.id)?
-            .context("the video has no summary")?;
-        let pending = self.pending(video, &owner)?;
-        if pending.is_empty() {
-            return Err(Skip::NothingPending);
-        }
         let job = CategorizationJob {
             call,
             preferences,

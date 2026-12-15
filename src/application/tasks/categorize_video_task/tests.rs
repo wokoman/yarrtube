@@ -2611,6 +2611,28 @@ fn it_should_wait_when_no_decision_model_is_saved() {
 }
 
 #[test]
+fn it_should_settle_a_categorized_video_without_a_decision_model() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let tech = prompted_category("Tech");
+    seed(&db, &video, &[&tech]);
+    save_decisions_preferences(&db, None);
+    verdict_repository
+        .save(&decision_verdict(&video, &tech, Verdict::Yes, 0.9))
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(FakeDecisionRepository::new(vec![]));
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(decision.find_calls(), 0);
+    assert!(decision.requests().is_empty());
+}
+
+#[test]
 fn it_should_build_one_question_per_category_from_the_rules_and_prompt() {
     let db = TestDatabase::new();
     let video = summarized_video();
