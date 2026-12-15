@@ -290,31 +290,27 @@ impl OpenAiLlmServerRepository {
     }
 
     fn parse_error_body(body: &str) -> ApiError {
-        let raw_message = || body.chars().take(ERROR_BODY_CHARS).collect::<String>();
-        match serde_json::from_str::<ErrorResponse>(body)
+        let parsed = serde_json::from_str::<ErrorResponse>(body)
             .map(|response| response.error)
-            .or_else(|_| serde_json::from_str::<ErrorBody>(body))
-        {
-            Ok(error) => {
-                let exceeded_context = error.exceeded_context();
-                let message = error.into_message();
-                ApiError {
-                    message: if message.is_empty() {
-                        raw_message()
-                    } else {
-                        message
-                    },
-                    exceeded_context,
-                }
-            }
-            Err(_) => {
-                let message = raw_message();
-                let exceeded_context = message.contains("maximum context length");
-                ApiError {
-                    message,
-                    exceeded_context,
-                }
-            }
+            .or_else(|_| serde_json::from_str::<ErrorBody>(body));
+        let raw_message = || body.chars().take(ERROR_BODY_CHARS).collect::<String>();
+        let Ok(error) = parsed else {
+            let message = raw_message();
+            let exceeded_context = message.contains("maximum context length");
+            return ApiError {
+                message,
+                exceeded_context,
+            };
+        };
+        let exceeded_context = error.exceeded_context();
+        let message = error.into_message();
+        ApiError {
+            message: if message.is_empty() {
+                raw_message()
+            } else {
+                message
+            },
+            exceeded_context,
         }
     }
 
