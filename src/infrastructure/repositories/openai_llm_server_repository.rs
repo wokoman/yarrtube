@@ -908,6 +908,32 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_never_print_the_api_key() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(401)
+            .with_body(r#"{"error":{"message":"invalid api key"}}"#)
+            .create();
+        let config = OpenAiConfig {
+            api_url: format!("{}/v1", server.url()),
+            api_key: Some(OpenAiApiKey::new("sk-secret".to_string())),
+        };
+
+        let printed = [
+            format!("{config:?}"),
+            OpenAiLlmServerRepository::new(config)
+                .chat(&chat())
+                .map_or_else(|e| format!("{e:?} {e:#}"), |_| String::new()),
+        ];
+
+        assert_eq!(
+            printed.map(|text| text.contains("sk-secret")),
+            [false, false]
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
