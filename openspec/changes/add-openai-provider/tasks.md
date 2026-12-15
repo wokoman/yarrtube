@@ -20,7 +20,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.3 `it_should_answer_502_when_openai_cant_be_reached`: message starts `Could not reach the OpenAI-compatible server: `.
 - [x] 2.4 `it_should_read_the_openai_defaults_and_availability`: three models `null`, efforts `low`, `openai_available` reflects the URL.
 - [x] 2.5 `it_should_save_the_openai_provider_and_settings`: saved and returned; Ollama and Anthropic settings unchanged.
-- [ ] 2.6 `it_should_reject_the_openai_provider_without_a_url`: 400 `Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server`, nothing saved.
+- [x] 2.6 `it_should_reject_the_openai_provider_without_a_url`: 400 `Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server`, nothing saved.
 - [ ] 2.7 `it_should_reject_ai_on_openai_without_a_model_for_an_enabled_feature`: 400 `Pick an OpenAI-compatible model for tagging`.
 - [ ] 2.8 `it_should_accept_ai_on_openai_when_disabled_features_have_no_model`: 200.
 - [ ] 2.9 `it_should_reject_an_unknown_provider_naming_openai`: 400 `AI provider must be "ollama", "anthropic" or "openai" (got "gemini")`.

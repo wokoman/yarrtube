@@ -145,6 +145,7 @@ impl Preferences {
         available: ProviderAvailability,
     ) -> Result<Self, ValidationError> {
         self.ensure_anthropic_has_key(&change, available.anthropic)?;
+        self.ensure_openai_has_url(&change, available.openai)?;
         let summaries = SummarySettings {
             enabled: change.summaries_enabled.unwrap_or(self.summaries.enabled),
             model: change.summaries_model.unwrap_or(self.summaries.model),
@@ -270,6 +271,23 @@ impl Preferences {
         match (provider, starts_using, anthropic_available) {
             (AiProvider::Anthropic, true, false) => Err(ValidationError(
                 "Set YARRTUBE_ANTHROPIC_API_KEY to use Anthropic".to_string(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Without a URL, the OpenAI-compatible provider can't be picked, nor AI
+    /// turned on with it.
+    fn ensure_openai_has_url(
+        &self,
+        change: &PreferencesChange,
+        openai_available: bool,
+    ) -> Result<(), ValidationError> {
+        let provider = change.ai_provider.unwrap_or(self.ai_provider);
+        let starts_using = change.ai_provider.is_some() || change.ai_enabled == Some(true);
+        match (provider, starts_using, openai_available) {
+            (AiProvider::OpenAi, true, false) => Err(ValidationError(
+                "Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server".to_string(),
             )),
             _ => Ok(()),
         }
