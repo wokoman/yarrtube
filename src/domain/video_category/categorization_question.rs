@@ -112,12 +112,12 @@ impl CategorizationQuestion {
     }
 
     /// State plus one `noul` question per category: rules from `call.prompt`
-    /// (after a `Rules:` line, else the whole prompt) + description in
-    /// `instructions`, `Belongs:` / `Does not belong:` lines in `criteria`.
+    /// (after a standalone `Rules:` line, else the whole prompt) + description
+    /// in `instructions`, `Belongs:` / `Does not belong:` lines in `criteria`.
     pub fn decision_request(&self, call: &CategorizationCall) -> DecisionRequest {
         let prompt = call.prompt.as_str();
-        let (rules, has_rules_heading) = match prompt.split_once("Rules:") {
-            Some((_, rules)) => (rules.trim(), true),
+        let (rules, has_rules_heading) = match rules_section(prompt) {
+            Some(rules) => (rules, true),
             None => (prompt.trim(), false),
         };
         let mut used_keys: Vec<String> = Vec::new();
@@ -206,6 +206,21 @@ impl CategorizationQuestion {
                 .collect::<Vec<_>>()
                 .join("\n"),
         }
+    }
+}
+
+/// What follows a standalone `Rules:` line, trimmed; `None` without one.
+fn rules_section(prompt: &str) -> Option<&str> {
+    let mut rest = prompt;
+    loop {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        if line.trim() == "Rules:" {
+            return Some(after.trim());
+        }
+        if after.is_empty() {
+            return None;
+        }
+        rest = after;
     }
 }
 

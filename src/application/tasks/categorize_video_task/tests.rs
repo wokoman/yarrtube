@@ -2738,6 +2738,44 @@ fn it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading() {
 }
 
 #[test]
+fn it_should_keep_the_whole_prompt_when_rules_is_only_mentioned_inline() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let category = prompted_category("Sicilian");
+    seed(&db, &video, &[&category]);
+    let preferences = decisions_preferences(Some("nace-ai/drex-max-v2"));
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            categorization: CategorizationSettings {
+                prompt: Some(
+                    CategorizationPrompt::new(
+                        "Keep it short; Rules: these are inline notes.\nBe brief.",
+                    )
+                    .unwrap(),
+                ),
+                ..preferences.categorization.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert!(
+        question
+            .instructions
+            .contains("Keep it short; Rules: these are inline notes.\nBe brief.")
+    );
+}
+
+#[test]
 fn it_should_suffix_colliding_question_keys() {
     let db = TestDatabase::new();
     let video = summarized_video();
