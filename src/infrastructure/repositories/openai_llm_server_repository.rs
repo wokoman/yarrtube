@@ -963,6 +963,48 @@ mod tests {
         models.assert();
     }
 
+    #[test]
+    fn it_should_report_a_rejected_key_on_the_check_as_unreachable() {
+        let mut server = mockito::Server::new();
+        let _models = server
+            .mock("GET", "/v1/models")
+            .with_status(401)
+            .with_body(r#"{"error":{"message":"invalid api key"}}"#)
+            .create();
+
+        let result = repository(&server).find();
+
+        assert_eq!(
+            result.map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}"))),
+            Err((
+                true,
+                "the LLM provider is unavailable: OpenAI-compatible server answered 401 Unauthorized: invalid api key".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn it_should_fail_a_call_the_server_doesnt_answer_in_time() {
+        // Connections queue in the backlog but nobody ever answers.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: format!("http://{}/v1", silent.local_addr().unwrap()),
+            api_key: None,
+        });
+        let quick = LlmChat {
+            timeout: Duration::from_millis(100),
+            ..chat()
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(repository.chat(&quick).is_err());
+        });
+
+        let failed = receiver.recv_timeout(Duration::from_secs(5));
+
+        assert_eq!(failed, Ok(true));
+    }
+
     fn model(name: &str, context_window: Option<u32>) -> LlmModel {
         LlmModel {
             name: name.to_string(),
