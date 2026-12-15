@@ -2,7 +2,11 @@ use super::*;
 use crate::application::http::test_support;
 use crate::application::http::test_support::categorization_resetter;
 use crate::domain::category::{Category, CategoryColor, CategoryId, CategoryName, CategoryPrompt};
+use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
+use crate::domain::channel_video::ChannelVideo;
 use crate::domain::llm_server::{Effort, OllamaUrl};
+use crate::domain::playlist::PlaylistPath;
+use crate::domain::shared::{Quality, ReconcileInterval};
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel,
     CategorizationSettings, OpenRouterSettings, PlaylistOrder, PlaylistWatched,
@@ -12,13 +16,18 @@ use crate::domain::preferences::{
 use crate::domain::services::{PlexEpisodeFinder, PlexLabelSyncer, VideoOwnerFinder};
 use crate::domain::task::{ScheduledTask, Task, TaskStatus};
 use crate::domain::video::{StepState, Video, VideoId, YoutubeVideoId};
-use crate::domain::video_category::{Verdict, VerdictAuthor, VideoCategoryVerdict};
+use crate::domain::video_category::{
+    Verdict, VerdictAuthor, VideoCategories, VideoCategoryVerdict,
+};
 use crate::infrastructure::repositories::plex_library_repository::FakePlexLibraryRepository;
 use crate::infrastructure::repositories::sqlite_category_playlist_repository::SqliteCategoryPlaylistRepository;
 use crate::infrastructure::repositories::sqlite_category_repository::{
     CategoryRepository, SqliteCategoryRepository,
 };
-use crate::infrastructure::repositories::sqlite_channel_repository::SqliteChannelRepository;
+use crate::infrastructure::repositories::sqlite_channel_repository::{
+    ChannelRepository, SqliteChannelRepository,
+};
+use crate::infrastructure::repositories::sqlite_channel_video_repository::ChannelVideoRepository;
 use crate::infrastructure::repositories::sqlite_channel_video_repository::SqliteChannelVideoRepository;
 use crate::infrastructure::repositories::sqlite_episode_labels_repository::SqliteEpisodeLabelsRepository;
 use crate::infrastructure::repositories::sqlite_playlist_repository::SqlitePlaylistRepository;
@@ -30,7 +39,9 @@ use crate::infrastructure::repositories::sqlite_preferences_repository::{
 use crate::infrastructure::repositories::sqlite_task_repository::{
     SqliteTaskRepository, TaskRepository,
 };
-use crate::infrastructure::repositories::sqlite_video_categories_repository::SqliteVideoCategoriesRepository;
+use crate::infrastructure::repositories::sqlite_video_categories_repository::{
+    SqliteVideoCategoriesRepository, VideoCategoriesRepository,
+};
 use crate::infrastructure::repositories::sqlite_video_category_verdict_repository::{
     SqliteVideoCategoryVerdictRepository, VideoCategoryVerdictRepository,
 };
@@ -2577,6 +2588,55 @@ async fn it_should_reset_failed_verdicts_when_the_decision_threshold_changes() {
     );
 }
 
+#[tokio::test]
+async fn it_should_move_a_video_out_of_a_category_when_the_threshold_is_raised() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_categories_repository = SqliteVideoCategoriesRepository::new(db.database());
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    let category = seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::Yes, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    video_categories_repository
+        .save_many(&[VideoCategories::new(
+            verdict_video_id(),
+            vec![category.id.clone()],
+        )])
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.70),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::No,
+            ..stored
+        }]
+    );
+    assert_eq!(
+        video_categories_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![VideoCategories::none(verdict_video_id())]
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
@@ -2788,4 +2848,66 @@ fn openrouter_preferences_updater(
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     )
+}
+
+/// A category `tech` and a channel holding `verdict_video_id()`.
+fn seed_decision_source(
+    db: &TestDatabase,
+    category_id: &CategoryId,
+    video: &Video,
+) -> Category {
+    let category = Category {
+        id: category_id.clone(),
+        name: CategoryName::new("Tech").unwrap(),
+        color: CategoryColor::new(CategoryColor::PALETTE[0]).unwrap(),
+        ai_prompt: None,
+        members: vec![],
+        created_at: fixed_timestamp(),
+    };
+    SqliteCategoryRepository::new(db.database())
+        .insert(&category)
+        .unwrap();
+    SqliteVideoRepository::new(db.database())
+        .insert(video)
+        .unwrap();
+    let channel = Channel::create(
+        ChannelHandle::new("@tech").unwrap(),
+        "Tech Channel",
+        "UCtech",
+        Quality::High,
+        VideoLimit::new(10).unwrap(),
+        ReconcileInterval::default_interval(),
+        PlaylistPath::new("channels/@tech").unwrap(),
+        None,
+        fixed_timestamp(),
+    );
+    SqliteChannelRepository::new(db.database())
+        .insert(&channel)
+        .unwrap();
+    SqliteChannelVideoRepository::new(db.database())
+        .save(&ChannelVideo::create(
+            ChannelHandle::new("@tech").unwrap(),
+            video.id.clone(),
+            0,
+            fixed_timestamp(),
+        ))
+        .unwrap();
+    category
+}
+
+fn decision_verdict(
+    category_id: &CategoryId,
+    verdict: Verdict,
+    probability: f64,
+) -> VideoCategoryVerdict {
+    VideoCategoryVerdict {
+        video_id: verdict_video_id(),
+        category_id: category_id.clone(),
+        verdict,
+        decided_by: VerdictAuthor::Ai,
+        model: Some("nace-ai/drex-max-v2".to_string()),
+        reason: None,
+        probability: Some(probability),
+        decided_at: fixed_timestamp(),
+    }
 }
