@@ -2956,6 +2956,44 @@ fn it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_th
 }
 
 #[test]
+fn it_should_not_schedule_a_categorization_while_subtitles_are_still_pending() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = Video {
+        subtitles: Subtitles::checked(None, 0),
+        ..downloaded_video()
+    };
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_categorization(&db, &video, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        task_repository.list_non_completed().unwrap(),
+        vec![pending_task(1, &fetch_subtitles(&video))]
+    );
+}
+
+#[test]
 fn it_should_not_schedule_a_categorization_when_the_source_has_categorization_off() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
