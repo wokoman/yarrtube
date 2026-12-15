@@ -390,7 +390,7 @@ struct Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm_server::{Effort, MIN_CHAT_TIMEOUT};
+    use crate::domain::llm_server::{Effort, LlmServerUnreachable, MIN_CHAT_TIMEOUT};
 
     const ANSWER: &str = r#"{"choices":[{"message":{"content":"Three games."},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":120}}"#;
 
@@ -700,6 +700,44 @@ mod tests {
         assert_eq!(
             repository(&server).chat(&chat()).unwrap(),
             LlmReply::refused("response_format json_schema is not supported")
+        );
+    }
+
+    #[test]
+    fn it_should_report_a_rejected_key_or_spent_credit_as_unreachable() {
+        let rejected = [
+            (401, "invalid api key"),
+            (402, "Insufficient credits"),
+            (403, "Invalid API key"),
+        ]
+        .map(|(status, message)| {
+            let mut server = mockito::Server::new();
+            let _completion = server
+                .mock("POST", "/v1/chat/completions")
+                .with_status(status)
+                .with_body(serde_json::json!({"error": {"message": message}}).to_string())
+                .create();
+            repository(&server)
+                .chat(&chat())
+                .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}")))
+        });
+
+        assert_eq!(
+            rejected,
+            [
+                Err((
+                    true,
+                    "the LLM provider is unavailable: OpenAI-compatible server answered 401 Unauthorized: invalid api key".to_string()
+                )),
+                Err((
+                    true,
+                    "the LLM provider is unavailable: OpenAI-compatible server answered 402 Payment Required: Insufficient credits".to_string()
+                )),
+                Err((
+                    true,
+                    "the LLM provider is unavailable: OpenAI-compatible server answered 403 Forbidden: Invalid API key".to_string()
+                )),
+            ]
         );
     }
 
