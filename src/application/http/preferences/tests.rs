@@ -2369,6 +2369,23 @@ async fn it_should_allow_clearing_the_decision_model_while_categorization_is_off
     );
 }
 
+#[tokio::test]
+async fn it_should_reject_an_unknown_engine() {
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("magic".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(any_preferences_updater(), request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Categorization engine must be \"chat\" or \"decisions\" (got \"magic\")"
+        ))
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
