@@ -176,9 +176,7 @@ impl VideoCategoryAssignerApi for VideoCategoryAssigner {
         if changed.is_empty() {
             return Ok(());
         }
-        changed
-            .iter()
-            .try_for_each(|verdict| self.video_category_verdict_repository.save(verdict))?;
+        self.video_category_verdict_repository.save_many(&changed)?;
         let categories = self.category_repository.list()?;
         let desired = self.desired_for_videos(&video_ids, &categories)?;
         self.save_and_announce(desired)
@@ -203,12 +201,12 @@ impl VideoCategoryAssigner {
             .filter(|(before, after)| before.verdict != after.verdict)
             .map(|(_, after)| after)
             .collect::<Vec<_>>();
-        let video_ids = rescored.iter().fold(Vec::new(), |mut videos, verdict| {
-            if !videos.contains(&verdict.video_id) {
-                videos.push(verdict.video_id.clone());
-            }
-            videos
-        });
+        let mut video_ids = rescored
+            .iter()
+            .map(|verdict| verdict.video_id.clone())
+            .collect::<Vec<_>>();
+        video_ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        video_ids.dedup();
         Ok((rescored, video_ids))
     }
 
