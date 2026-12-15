@@ -1602,6 +1602,14 @@ mod tests {
     }
 
     #[test]
+    fn it_should_have_no_openrouter_config_for_an_empty_key() {
+        let configs = [None, Some(""), Some("   ")]
+            .map(|key| openrouter_config_from(key.map(str::to_string), None).is_some());
+
+        assert_eq!(configs, [false, false, false]);
+    }
+
+    #[test]
     fn it_should_default_the_anthropic_api_url() {
         let urls = [None, Some(""), Some("http://127.0.0.1:9999")].map(|url| {
             anthropic_config_from(Some("sk-ant-test".to_string()), url.map(str::to_string))
