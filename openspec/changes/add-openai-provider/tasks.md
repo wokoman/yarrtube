@@ -65,7 +65,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 3.13 `it_should_report_an_unknown_model_as_unreachable`: 404.
 - [x] 3.14 `it_should_report_a_connect_error_as_unreachable`
 - [x] 3.15 `it_should_fail_on_rate_limits_and_server_errors_as_a_server_fault`: 408, 429, 500, 502, 503.
-- [ ] 3.16 `it_should_fail_on_an_error_in_a_200_as_a_server_fault`
+- [x] 3.16 `it_should_fail_on_an_error_in_a_200_as_a_server_fault`
 - [ ] 3.17 `it_should_list_models_with_their_context_windows`: `max_input_tokens`, `context_length`, neither.
 - [ ] 3.18 `it_should_fail_the_check_on_an_answer_that_isnt_a_model_list`
 - [ ] 3.19 `it_should_never_print_the_api_key`

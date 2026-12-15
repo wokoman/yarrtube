@@ -821,6 +821,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_fail_on_an_error_in_a_200_as_a_server_fault() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_body(r#"{"error":{"code":502,"message":"Bad gateway"}}"#)
+            .create();
+
+        assert_eq!(
+            repository(&server)
+                .chat(&chat())
+                .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}"))),
+            Err((
+                false,
+                "OpenAI-compatible server answered 200 OK: Bad gateway".to_string()
+            ))
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
