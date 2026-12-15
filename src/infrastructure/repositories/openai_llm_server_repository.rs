@@ -26,7 +26,7 @@ pub struct OpenAiConfig {
 pub struct OpenAiApiKey(String);
 
 impl OpenAiApiKey {
-    pub fn new(value: String) -> Self {
+    pub const fn new(value: String) -> Self {
         Self(value)
     }
 
@@ -48,7 +48,7 @@ pub struct OpenAiLlmServerRepository {
 }
 
 impl OpenAiLlmServerRepository {
-    pub fn new(config: OpenAiConfig) -> Self {
+    pub const fn new(config: OpenAiConfig) -> Self {
         Self {
             config,
             check_timeout: CHECK_TIMEOUT,
@@ -113,22 +113,15 @@ impl OpenAiLlmServerRepository {
     /// `content_filter`, a refusal, or an empty answer.
     fn reply(choice: Choice, usage: Usage) -> LlmReply {
         let finish_reason = choice.finish_reason.as_deref();
-        let refusal = choice.message.refusal.filter(|refusal| !refusal.is_empty());
-        let content = choice.message.content.unwrap_or_default();
-        let thinking = choice
-            .message
-            .reasoning_content
-            .or(choice.message.reasoning)
-            .unwrap_or_default();
-        let refused = |reason: String| LlmReply {
-            content: String::new(),
-            thinking: thinking.clone(),
-            input_tokens: usage.prompt_tokens,
-            output_tokens: usage.completion_tokens,
-            stopped_at_limit: false,
-            refusal: Some(reason),
-            exceeded_context: false,
-        };
+        let Message {
+            content,
+            refusal,
+            reasoning_content,
+            reasoning,
+        } = choice.message;
+        let refusal = refusal.filter(|refusal| !refusal.is_empty());
+        let content = content.unwrap_or_default();
+        let thinking = reasoning_content.or(reasoning).unwrap_or_default();
         if finish_reason == Some("length") {
             return LlmReply {
                 content,
@@ -140,14 +133,25 @@ impl OpenAiLlmServerRepository {
                 exceeded_context: false,
             };
         }
+        let refusal = if let Some(refusal) = refusal {
+            Some(refusal)
+        } else if finish_reason == Some("content_filter") {
+            Some("the answer was filtered by content_filter".to_string())
+        } else if content.trim().is_empty() {
+            Some("the answer is empty".to_string())
+        } else {
+            None
+        };
         if let Some(refusal) = refusal {
-            return refused(refusal);
-        }
-        if finish_reason == Some("content_filter") {
-            return refused("the answer was filtered by content_filter".to_string());
-        }
-        if content.trim().is_empty() {
-            return refused("the answer is empty".to_string());
+            return LlmReply {
+                content: String::new(),
+                thinking,
+                input_tokens: usage.prompt_tokens,
+                output_tokens: usage.completion_tokens,
+                stopped_at_limit: false,
+                refusal: Some(refusal),
+                exceeded_context: false,
+            };
         }
         LlmReply {
             content,
@@ -164,6 +168,16 @@ impl OpenAiLlmServerRepository {
     /// as `reasoning_effort`, no temperature or context length, and the
     /// answer's schema as a strict `json_schema` response format.
     fn completion_body(chat: &LlmChat) -> serde_json::Value {
+        let response_format = chat.format.as_ref().map(|schema| {
+            serde_json::json!({
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "answer",
+                    "strict": true,
+                    "schema": Self::closed(schema),
+                },
+            })
+        });
         let mut body = serde_json::json!({
             "model": chat.model,
             "messages": [
@@ -174,15 +188,8 @@ impl OpenAiLlmServerRepository {
             "reasoning_effort": chat.effort.as_str(),
             "stream": false,
         });
-        if let Some(schema) = &chat.format {
-            body["response_format"] = serde_json::json!({
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "answer",
-                    "strict": true,
-                    "schema": Self::closed(schema),
-                },
-            });
+        if let (Some(response_format), Some(fields)) = (response_format, body.as_object_mut()) {
+            fields.insert("response_format".to_string(), response_format);
         }
         body
     }
@@ -309,8 +316,7 @@ impl OpenAiLlmServerRepository {
             serde_json::Value::Object(fields) => fields
                 .get("message")
                 .and_then(serde_json::Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| error.to_string()),
+                .map_or_else(|| error.to_string(), str::to_string),
             other => other.to_string(),
         }
     }
@@ -376,7 +382,7 @@ struct Message {
     reasoning: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
 struct Usage {
     #[serde(default)]
     prompt_tokens: u32,

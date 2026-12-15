@@ -85,8 +85,6 @@ impl SummaryCall {
 
     /// The saved OpenAI-compatible settings, for the model as the server
     /// `listed` it.
-    /// The saved OpenAI-compatible settings, for the model as the server
-    /// `listed` it.
     fn openai(model: &SummaryModel, settings: &OpenAiSettings, listed: &LlmModel) -> Self {
         Self {
             model: model.clone(),

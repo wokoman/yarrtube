@@ -139,14 +139,7 @@ impl VideoTagger {
             return Err(Skip::NotWanted("the video doesn't need tagging"));
         }
         let connection = preferences.connection().context("no Ollama URL is saved")?;
-        if preferences.ai_provider == AiProvider::OpenAi
-            && preferences.openai.tagging_model.is_none()
-        {
-            return Err(Skip::Unavailable(anyhow!(
-                "no OpenAI-compatible tagging model is saved"
-            )));
-        }
-        let call = Self::call(&preferences);
+        let call = Self::call(&preferences)?;
         self.check_server(&connection, &call)?;
         Ok(TaggingJob {
             connection,
@@ -155,15 +148,19 @@ impl VideoTagger {
         })
     }
 
-    fn call(preferences: &Preferences) -> TaggingCall {
-        match preferences.ai_provider {
+    fn call(preferences: &Preferences) -> Result<TaggingCall, Skip> {
+        Ok(match preferences.ai_provider {
             AiProvider::Ollama => TaggingCall::ollama(&preferences.tagging),
             AiProvider::Anthropic => TaggingCall::anthropic(&preferences.anthropic),
             AiProvider::OpenAi => {
-                let model = preferences.openai.tagging_model.clone().unwrap_or_default();
-                TaggingCall::openai(&model, &preferences.openai)
+                let Some(model) = preferences.openai.tagging_model.as_ref() else {
+                    return Err(Skip::Unavailable(anyhow!(
+                        "no OpenAI-compatible tagging model is saved"
+                    )));
+                };
+                TaggingCall::openai(model, &preferences.openai)
             }
-        }
+        })
     }
 
     fn check_server(&self, connection: &LlmConnection, call: &TaggingCall) -> Result<(), Skip> {

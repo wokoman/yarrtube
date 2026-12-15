@@ -1,7 +1,7 @@
 use crate::domain::llm_server::{Effort, LlmModel};
 use crate::domain::preferences::{
-    AnthropicSettings, CategorizationModel, CategorizationPrompt, CategorizationSettings,
-    ContextLength, OpenAiSettings, UNLISTED_WINDOW,
+    AnthropicSettings, CategorizationPrompt, CategorizationSettings, ContextLength, OpenAiSettings,
+    UNLISTED_WINDOW,
 };
 
 /// What each call of one categorization sends, resolved from the provider.
@@ -44,20 +44,18 @@ impl CategorizationCall {
         }
     }
 
-    /// The saved OpenAI-compatible settings with the shared `prompt`, for
-    /// the model as the server `listed` it.
+    /// The saved OpenAI-compatible settings with the shared `prompt` and the
+    /// model's `context_window` as the server listed it.
     pub fn openai(
-        model: &CategorizationModel,
+        model: impl Into<String>,
         settings: &OpenAiSettings,
         prompt: CategorizationPrompt,
-        listed: &LlmModel,
+        context_window: Option<u32>,
     ) -> Self {
         Self {
-            model: model.as_str().to_string(),
+            model: model.into(),
             prompt,
-            context_length: ContextLength::of_window(
-                listed.context_window.or(Some(UNLISTED_WINDOW)),
-            ),
+            context_length: ContextLength::of_window(context_window.or(Some(UNLISTED_WINDOW))),
             temperature: 0.0,
             effort: settings.categorization_effort,
         }

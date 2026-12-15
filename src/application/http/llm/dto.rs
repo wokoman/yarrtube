@@ -20,12 +20,12 @@ pub struct OllamaModelResponse {
     pub thinking: bool,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct OpenAiResponse {
     pub models: Vec<OpenAiModelResponse>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct OpenAiModelResponse {
     pub name: String,
     pub context_window: Option<u32>,

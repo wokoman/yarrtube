@@ -279,13 +279,6 @@ impl VideoCategorizer {
         if pending.is_empty() {
             return Err(Skip::NothingPending);
         }
-        if preferences.ai_provider == AiProvider::OpenAi
-            && preferences.openai.categorization_model.is_none()
-        {
-            return Err(Skip::Unavailable(anyhow!(
-                "no OpenAI-compatible categorization model is saved"
-            )));
-        }
         let job = CategorizationJob {
             call: self.unchecked_call(&preferences)?,
             preferences,
@@ -301,7 +294,7 @@ impl VideoCategorizer {
 
     /// The call as saved, before the server says how the model is: what a
     /// failed check records its failed attempt with.
-    fn unchecked_call(&self, preferences: &Preferences) -> anyhow::Result<CategorizationCall> {
+    fn unchecked_call(&self, preferences: &Preferences) -> Result<CategorizationCall, Skip> {
         let settings = &preferences.categorization;
         Ok(match preferences.ai_provider {
             AiProvider::Ollama => CategorizationCall::ollama(
@@ -324,22 +317,16 @@ impl VideoCategorizer {
                 },
             ),
             AiProvider::OpenAi => {
-                let model = preferences
-                    .openai
-                    .categorization_model
-                    .clone()
-                    .unwrap_or_default();
+                let Some(model) = preferences.openai.categorization_model.as_ref() else {
+                    return Err(Skip::Unavailable(anyhow!(
+                        "no OpenAI-compatible categorization model is saved"
+                    )));
+                };
                 CategorizationCall::openai(
-                    &model,
+                    model.as_str(),
                     &preferences.openai,
                     settings.effective_prompt(),
-                    &LlmModel {
-                        name: model.as_str().to_string(),
-                        display_name: None,
-                        size_bytes: None,
-                        thinking: false,
-                        context_window: None,
-                    },
+                    None,
                 )
             }
         })
@@ -348,36 +335,56 @@ impl VideoCategorizer {
     /// `job` as the checked `model` calls it: with thinking on Ollama when
     /// its settings want it and the model supports it.
     fn checked(job: CategorizationJob, model: &LlmModel) -> CategorizationJob {
-        match job.preferences.ai_provider {
+        let CategorizationJob {
+            preferences,
+            connection,
+            call,
+            thinking: _,
+            owner,
+            summary,
+            pending,
+        } = job;
+        match preferences.ai_provider {
             AiProvider::Ollama => CategorizationJob {
-                thinking: job.preferences.categorization.thinking && model.thinking,
-                ..job
+                thinking: preferences.categorization.thinking && model.thinking,
+                preferences,
+                connection,
+                call,
+                owner,
+                summary,
+                pending,
             },
-            AiProvider::Anthropic => CategorizationJob {
-                call: CategorizationCall::anthropic(
-                    &job.preferences.anthropic,
-                    job.call.prompt.clone(),
-                    model,
-                ),
-                thinking: false,
-                ..job
-            },
+            AiProvider::Anthropic => {
+                let CategorizationCall { prompt, .. } = call;
+                CategorizationJob {
+                    call: CategorizationCall::anthropic(&preferences.anthropic, prompt, model),
+                    thinking: false,
+                    preferences,
+                    connection,
+                    owner,
+                    summary,
+                    pending,
+                }
+            }
             AiProvider::OpenAi => {
-                let model_id = job
-                    .preferences
-                    .openai
-                    .categorization_model
-                    .clone()
-                    .unwrap_or_default();
+                let CategorizationCall {
+                    model: model_id,
+                    prompt,
+                    ..
+                } = call;
                 CategorizationJob {
                     call: CategorizationCall::openai(
-                        &model_id,
-                        &job.preferences.openai,
-                        job.call.prompt.clone(),
-                        model,
+                        model_id,
+                        &preferences.openai,
+                        prompt,
+                        model.context_window,
                     ),
                     thinking: false,
-                    ..job
+                    preferences,
+                    connection,
+                    owner,
+                    summary,
+                    pending,
                 }
             }
         }

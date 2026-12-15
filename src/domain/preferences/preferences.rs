@@ -322,12 +322,11 @@ impl Preferences {
         ]
         .into_iter()
         .find_map(|(missing, feature)| missing.then_some(feature));
-        match missing {
-            Some(feature) => Err(ValidationError(format!(
+        missing.map_or(Ok(()), |feature| {
+            Err(ValidationError(format!(
                 "Pick an OpenAI-compatible model for {feature}"
-            ))),
-            None => Ok(()),
-        }
+            )))
+        })
     }
 
     fn ensure_ai_has_url(self) -> Result<Self, ValidationError> {
