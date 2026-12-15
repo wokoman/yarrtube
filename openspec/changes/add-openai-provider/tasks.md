@@ -90,7 +90,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 
 - [x] 4.1 Docs: `doc/INSTALLATION.md` (`YARRTUBE_OPENAI_API_URL`, `YARRTUBE_OPENAI_API_KEY`), `doc/AI.md` (the provider, its settings, the error mapping), `doc/ARCHITECTURE.md` (the third adapter). Check every env var and endpoint named against `serve.rs` and `http/mod.rs`.
 - [x] 4.2 Contract: `scripts/run-tests.sh --contract` runs 3.20 when `YARRTUBE_OPENAI_API_URL` and `YARRTUBE_OPENAI_CONTRACT_MODEL` are set and skips it with a message otherwise; run it against oddin-llm (`deepseek-v4.1-flash`).
-- [ ] 4.3 e2e: add `e2e-tests/openai-stub.js`, start every daemon with `YARRTUBE_OPENAI_API_URL` pointed at it, and add one AI settings scenario that tests the OpenAI-compatible connection and saves the provider, so the route-coverage reporter sees a 2xx from `GET /api/llm/openai`. Run `scripts/run-tests.sh --e2e`.
+- [x] 4.3 e2e: add `e2e-tests/openai-stub.js`, start every daemon with `YARRTUBE_OPENAI_API_URL` pointed at it, and add one AI settings scenario that tests the OpenAI-compatible connection and saves the provider, so the route-coverage reporter sees a 2xx from `GET /api/llm/openai`. Run `scripts/run-tests.sh --e2e`.
 - [ ] 4.4 Run `scripts/run-tests.sh --lint --arch --web --rust`; every suite passes.
 - [ ] 4.5 Manual (agent):
   1. Start `scripts/run-local.sh --port <free port> --fresh-videos` without `YARRTUBE_OPENAI_API_URL`; open `/settings/ai` with the Playwright MCP browser and assert "OpenAI-compatible" isn't offered.

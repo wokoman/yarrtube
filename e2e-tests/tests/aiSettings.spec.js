@@ -1,6 +1,7 @@
 import { test, expect } from '../helpers/fixtures.js'
 import { MODELS } from '../anthropic-stub.js'
 import { OLLAMA_VERSION } from '../ollama-stub.js'
+import { MODELS as OPENAI_MODELS } from '../openai-stub.js'
 
 test('AI settings: point at Ollama, pick a model and save, then reset the prompt', async ({ page, daemon }) => {
   const enableAi = page.getByRole('switch', { name: 'AI features' })
@@ -163,3 +164,23 @@ test('AI settings: test the Anthropic connection and save it as the provider', a
   })
 })
 
+test('AI settings: test the OpenAI-compatible connection and save it as the provider', async ({ page }) => {
+  const openai = page.getByRole('radio', { name: 'OpenAI-compatible' })
+  const model = page.getByRole('combobox', { name: 'Model', exact: true })
+  const listed = OPENAI_MODELS.map((entry) => entry.id).sort()
+
+  await page.goto('/settings/ai')
+  await openai.check()
+  await expect(page.getByRole('textbox', { name: 'Ollama URL' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Test connection' }).click()
+  await expect(
+    page.getByText(`Connected to the OpenAI-compatible server, ${OPENAI_MODELS.length} models`),
+  ).toBeVisible()
+  await expect(model.locator('option')).toHaveText(['Pick a model', ...listed])
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('status').getByText('Saved', { exact: true })).toBeVisible()
+
+  await page.reload()
+  await expect(openai).toBeChecked()
+  await expect(model.locator('option')).toHaveText(['Pick a model', ...listed])
+})
