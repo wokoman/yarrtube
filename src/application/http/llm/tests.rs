@@ -253,6 +253,27 @@ async fn it_should_answer_404_when_openai_isnt_configured() {
     );
 }
 
+#[tokio::test]
+async fn it_should_answer_502_when_openai_cant_be_reached() {
+    let llm_server_searcher = LlmServerSearcher::new(
+        Arc::new(FakeLlmServerRepository::failing()),
+        ProviderAvailability {
+            anthropic: false,
+            openai: true,
+        },
+    );
+
+    let response = openai(llm_server_searcher).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "Could not reach the OpenAI-compatible server: connection refused"
+        ))
+    );
+}
+
 async fn get(
     llm_server_searcher: LlmServerSearcher,
     query: OllamaQuery,
