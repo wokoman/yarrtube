@@ -84,7 +84,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 `serve.rs` config:
 
 - [x] 3.25 `it_should_have_no_openai_config_without_a_url`
-- [ ] 3.26 `it_should_trim_a_trailing_slash_and_keep_an_empty_key_as_none`
+- [x] 3.26 `it_should_trim_a_trailing_slash_and_keep_an_empty_key_as_none`
 
 ## 4. Verification
 

@@ -26,7 +26,9 @@ use crate::infrastructure::infrastructure_container::{
 use crate::infrastructure::repositories::anthropic_llm_server_repository::{
     AnthropicApiKey, AnthropicConfig,
 };
-use crate::infrastructure::repositories::openai_llm_server_repository::OpenAiConfig;
+use crate::infrastructure::repositories::openai_llm_server_repository::{
+    OpenAiApiKey, OpenAiConfig,
+};
 use crate::infrastructure::repositories::plex_library_repository::{
     HttpPlexLibraryRepository, PlexConfig, PlexLibraryRepository,
 };
@@ -482,8 +484,17 @@ fn openai_config() -> Option<OpenAiConfig> {
     )
 }
 
-fn openai_config_from(_api_url: Option<String>, _api_key: Option<String>) -> Option<OpenAiConfig> {
-    None
+fn openai_config_from(api_url: Option<String>, api_key: Option<String>) -> Option<OpenAiConfig> {
+    let api_url = api_url?.trim().trim_end_matches('/').to_string();
+    if api_url.is_empty() {
+        return None;
+    }
+    Some(OpenAiConfig {
+        api_url,
+        api_key: api_key
+            .filter(|key| !key.trim().is_empty())
+            .map(OpenAiApiKey::new),
+    })
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
@@ -1596,6 +1607,24 @@ mod tests {
                 Some("http://127.0.0.1:9999".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn it_should_trim_a_trailing_slash_and_keep_an_empty_key_as_none() {
+        let config = openai_config_from(
+            Some("http://127.0.0.1:9999/v1/".to_string()),
+            Some("  ".to_string()),
+        )
+        .unwrap();
+        let keyed = openai_config_from(
+            Some("http://127.0.0.1:9999/v1".to_string()),
+            Some("sk-test".to_string()),
+        )
+        .unwrap();
+
+        assert_eq!(config.api_url, "http://127.0.0.1:9999/v1");
+        assert!(config.api_key.is_none());
+        assert!(keyed.api_key.is_some());
     }
 
     #[test]

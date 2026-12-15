@@ -25,7 +25,6 @@ pub struct OpenAiConfig {
 #[derive(Clone)]
 pub struct OpenAiApiKey(String);
 
-#[allow(dead_code)]
 impl OpenAiApiKey {
     pub fn new(value: String) -> Self {
         Self(value)
@@ -43,13 +42,11 @@ impl fmt::Debug for OpenAiApiKey {
 }
 
 /// An OpenAI-compatible server: `GET /models`, `POST /chat/completions`.
-#[allow(dead_code)]
 pub struct OpenAiLlmServerRepository {
     config: OpenAiConfig,
     check_timeout: Duration,
 }
 
-#[allow(dead_code)]
 impl OpenAiLlmServerRepository {
     pub fn new(config: OpenAiConfig) -> Self {
         Self {
