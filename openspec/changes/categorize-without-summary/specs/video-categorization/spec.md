@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: When A Video Is Categorized
-A video's sync SHALL schedule its categorization only when AI, summaries, categories and categorization are on in the preferences, the video's playlist or channel has both `summaries_enabled` and `categorization_enabled` `true`, at least one category is pending for it and its categorization is Pending, Done, or Retrying and due (see `video-retries`), and either the video's summary is Done or `categorization_without_summary` is on and the video's subtitles are settled without a file — `Unavailable` or `Failed` (see "Categorizing Without A Summary"). A categorization already pending or running for the video SHALL NOT be scheduled again. Otherwise the sync SHALL schedule nothing for categorization. Storing a video's summary SHALL sync the video right away (see "Summary Stored" in `video-summaries`), so a newly summarized video is categorized without waiting for its source's next reconcile pass. A categorization that runs while these no longer hold SHALL be skipped without asking the model.
+A video's sync SHALL schedule its categorization only when AI, summaries, categories and categorization are on in the preferences, the video's playlist or channel has both `summaries_enabled` and `categorization_enabled` `true`, at least one category is pending for it and its categorization is Pending, Done, or Retrying and due (see `video-retries`), and either the video's summary is Done or `categorization_without_summary` is on, the video's subtitles are settled without a file — `Unavailable` or `Failed` — and the video has a non-empty description or YouTube tags (see "Categorizing Without A Summary"). A categorization already pending or running for the video SHALL NOT be scheduled again. Otherwise the sync SHALL schedule nothing for categorization. Storing a video's summary SHALL sync the video right away (see "Summary Stored" in `video-summaries`), so a newly summarized video is categorized without waiting for its source's next reconcile pass. A categorization that runs while these no longer hold SHALL be skipped without asking the model.
 
 #### Scenario: Video with a summary and pending categories
 - **WHEN** a video of a channel with summaries and categorization enabled has a Done summary and "Sicilian" is pending for it, and its sync runs
@@ -12,8 +12,12 @@ A video's sync SHALL schedule its categorization only when AI, summaries, catego
 - **THEN** no categorization is scheduled
 
 #### Scenario: Video without subtitles and the opt-in on
-- **WHEN** AI and categorization are on, `categorization_without_summary` is on, a video of a channel with summaries and categorization enabled has no summary, its subtitles are `Unavailable` and "Sicilian" is pending for it, and its sync runs
+- **WHEN** AI and categorization are on, `categorization_without_summary` is on, a video of a channel with summaries and categorization enabled has no summary, its subtitles are `Unavailable`, it has a description, and "Sicilian" is pending for it, and its sync runs
 - **THEN** a categorization of that video is scheduled
+
+#### Scenario: Video without subtitles or details
+- **WHEN** `categorization_without_summary` is on, a video has no summary, its subtitles are `Unavailable`, it has neither a description nor YouTube tags, and a category is pending for it, and its sync runs
+- **THEN** no categorization is scheduled
 
 #### Scenario: Video without subtitles and the opt-in off
 - **WHEN** `categorization_without_summary` is off, a video has no summary, its subtitles are `Unavailable` and "Sicilian" is pending for it, and its sync runs
@@ -131,7 +135,7 @@ Editing or clearing a category's AI prompt, turning a source's categorization of
 ## ADDED Requirements
 
 ### Requirement: Categorizing Without A Summary
-A video with no summary SHALL be categorized from its details only when `categorization_without_summary` is on and its subtitles are settled without a file: `Unavailable` (a conclusive miss, see `late-video-data`) or `Failed` (the subtitle retries gave up). A video whose subtitles are `Pending` or `Retrying` SHALL NOT be categorized without a summary, and neither SHALL a video whose summary is Done. The details SHALL be the video's description (`VideoMetadata.plot`, cut to 1,500 characters), genre (`VideoMetadata.genre`) and YouTube tags (the first 15 of `VideoMetadata.tags`), the same fields tagging uses; a video with no stored metadata SHALL be asked with whatever of those it has. The user message SHALL omit the summary and SHALL say the video has no subtitles, so there is no summary, and to answer `belongs` false when the details aren't enough. The system message SHALL be the saved categorization prompt (or the shipped one), as for a video with a summary. Verdicts written for a video with no summary SHALL stand when a summary is generated for it later.
+A video with no summary SHALL be categorized from its details only when `categorization_without_summary` is on, its subtitles are settled without a file — `Unavailable` (a conclusive miss, see `late-video-data`) or `Failed` (the subtitle retries gave up) — and it has a non-empty description (`VideoMetadata.plot`) or YouTube tags (`VideoMetadata.tags`). A video with neither SHALL be skipped: the model is not asked, no verdict is stored and its categorization is unchanged; a genre alone SHALL NOT make it eligible. A video whose subtitles are `Pending` or `Retrying` SHALL NOT be categorized without a summary, and neither SHALL a video whose summary is Done. The details SHALL be the video's description (`VideoMetadata.plot`, cut to 1,500 characters), genre (`VideoMetadata.genre`) and YouTube tags (the first 15 of `VideoMetadata.tags`), the same fields tagging uses. The user message SHALL omit the summary and SHALL say the video has no subtitles, so there is no summary, and to answer `belongs` false when the details aren't enough. The system message SHALL be the saved categorization prompt (or the shipped one), as for a video with a summary. Verdicts written for a video with no summary SHALL stand when a summary is generated for it later.
 
 #### Scenario: Video without subtitles categorized from its details
 - **WHEN** `categorization_without_summary` is on, a video has no summary, its subtitles are `Unavailable`, it has a description, a genre and YouTube tags, and "Sicilian" is pending for it
@@ -141,9 +145,9 @@ A video with no summary SHALL be categorized from its details only when `categor
 - **WHEN** `categorization_without_summary` is on, a video has no summary, its subtitles are `Failed` and a category is pending for it
 - **THEN** the model is asked from the video's details
 
-#### Scenario: No metadata stored
-- **WHEN** `categorization_without_summary` is on, a video with no summary and `Unavailable` subtitles has no stored metadata and a category is pending for it
-- **THEN** the model is asked with the title, channel, length and chapters, an empty description and genre, `(none)` for the YouTube tags, and the note that there is no summary
+#### Scenario: No description or tags
+- **WHEN** `categorization_without_summary` is on, a video with no summary and `Unavailable` subtitles has no stored metadata, or metadata with only a genre, and a category is pending for it
+- **THEN** the model is not asked, no verdict is stored and the video's categorization is unchanged
 
 #### Scenario: Subtitles still pending
 - **WHEN** `categorization_without_summary` is on, a video has no summary, its subtitles are `Pending` or `Retrying` and a category is pending for it

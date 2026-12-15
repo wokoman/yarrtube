@@ -3,14 +3,14 @@
 ## Review
 
 - Opt-in `categorization_without_summary`, default off, not on for everyone (decided with the user); flipping it resets and re-queues nothing, so it is ignored by `changes_categorization` like `categorization_enabled`.
-- A video without a summary qualifies only while its subtitles are settled and not Done (`Unavailable` or `Failed`), not `Pending`/`Retrying`, where a summary may still arrive.
+- A video without a summary qualifies only while its subtitles are settled and not Done (`Unavailable` or `Failed`), not `Pending`/`Retrying` (a summary may still arrive), and only with a non-empty YouTube description or YouTube tags; with neither it is skipped, not judged from title and chapters alone, because the 2026-12-15 eval showed that makes more wrong yeses. Genre alone doesn't count.
 - Sources still need both `summaries_enabled` and `categorization_enabled` (`owner.categorizes()`); no source-side change.
 - The "no summary" instruction lives in the code-built user message, not a new system prompt version; the shipped `v2-batch` already says "If the details aren't enough to tell, the answer is no", and saved prompts keep working.
 - Verdicts made without a summary stand if subtitles and a summary arrive later; removing a verdict re-asks it.
-- New/changed names: `CategorizationSubject`, `VideoDetails`, `CategorizationSettings.without_summary`, `Subtitles::wont_be_fetched`, `VideoCategorizer` takes `VideoMetadataRepository`, DTO field `categorization_without_summary`.
+- New/changed names: `CategorizationSubject`, `VideoDetails` (`of`, `is_empty`), `CategorizationSettings.without_summary`, `Subtitles::wont_be_fetched`, `VideoCategorizer` takes `VideoMetadataRepository`, `VideoReconciler::categorization_wanted` reads it too, DTO field `categorization_without_summary`.
 - SQLite schema or migration changes: none; preferences JSON gains `categorization_without_summary` (missing reads as `false`).
 - Out of scope: sources with `summaries_enabled` false, re-asking verdicts when a summary arrives, a new prompt version.
-- Risks and assumptions: `VideoMetadata` may be missing for old or failed-metadata videos, so the details can be just the title and chapters; `evals/categories/videos.json` has no description or YouTube tags, so its `--no-summary` run measures the message with title and chapters only.
+- Risks and assumptions: `VideoMetadata` is stored for downloaded videos during reconcile, so a video whose metadata is missing or failed to store is skipped until it is stored; `evals/categories/videos.json` has no description or YouTube tags, so its 2026-12-15 `--no-summary` run measured the skipped case (title and chapters only), not what an eligible video is sent.
 - Check: the ## Test Plan test names are the behaviour contract; review those and the final /audit-change result, not the prose below.
 
 ## Diagrams
@@ -39,6 +39,7 @@ classDiagram
     genre String
     tags Vec~String~
     of(metadata Option~VideoMetadata~)$ VideoDetails
+    is_empty() bool
   }
   class Subtitles {
     wont_be_fetched() bool
@@ -77,6 +78,8 @@ classDiagram
   VideoCategorizer ..> CategorizationSettings
   VideoReconciler ..> Subtitles : wont_be_fetched
   VideoReconciler ..> CategorizationSettings
+  VideoReconciler ..> VideoMetadata : reads
+  VideoReconciler ..> VideoDetails : is_empty
   CategorizationQuestion ..> Category
 
   class CategorizationSettings:::changed
@@ -103,16 +106,22 @@ sequenceDiagram
     participant T as sync_video task
     participant P as Preferences
     participant V as Video
+    participant M as VideoMetadataRepository
     participant Q as TaskRepository
   end
   T->>R: schedule_steps(video, owner)
   R->>P: preferences()
   P-->>R: Preferences{categorization.without_summary}
   alt summary Done
-    R->>R: yes
+    R->>R: summary Done, wants categorization
   else without_summary on and subtitles Unavailable or Failed
     R->>V: subtitles.wont_be_fetched()
     V-->>R: true
+    R->>M: find(video.id)
+    M-->>R: Option<VideoMetadata>
+    alt VideoDetails::of(metadata).is_empty()
+      R-->>T: no description or tags, no Categorize
+    end
   else otherwise
     R-->>T: categorization_wanted = false, no Categorize
   end
@@ -151,7 +160,11 @@ sequenceDiagram
     MR-->>VC: Option<VideoMetadata>
     VC->>VD: of(metadata)
     VD-->>VC: VideoDetails{description, genre, tags}
-    VC->>VC: subject = Details(details)
+    alt details.is_empty()
+      VC-->>T: Skip::NotWanted("the video has no description or tags"), Settled
+    else
+      VC->>VC: subject = Details(details)
+    end
   else otherwise
     VC-->>T: Skip::NotWanted("the video has no summary"), Settled
   end
@@ -221,6 +234,9 @@ pub struct VideoDetails {
 
 impl VideoDetails {
     pub fn of(metadata: Option<&VideoMetadata>) -> Self;
+    /// No description and no YouTube tags: nothing to judge from. Genre
+    /// alone doesn't count.
+    pub fn is_empty(&self) -> bool;
 }
 
 impl CategorizationQuestion {
@@ -256,8 +272,9 @@ impl VideoCategorizer {
         // ..existing parameters..
     ) -> Self;
 
-    /// Summary when the summary is Done; Details when the opt-in is on and
-    /// the subtitles will never arrive; else NotWanted.
+    /// Summary when the summary is Done; Details when the opt-in is on,
+    /// the subtitles will never arrive and the details aren't empty; else
+    /// NotWanted.
     fn subject(
         &self,
         video: &Video,
@@ -267,7 +284,8 @@ impl VideoCategorizer {
 
 // src/domain/services/video_reconciler.rs (private)
 impl VideoReconciler {
-    /// Summarized, or without a summary under the opt-in.
+    /// Summarized, or without a summary under the opt-in with a description
+    /// or YouTube tags.
     fn categorization_wanted(&self, video: &Video, owner: &VideoOwner) -> anyhow::Result<bool>;
 }
 ```
@@ -291,7 +309,7 @@ Sync decides:
 
 1. `sync_video` task → `VideoReconciler::schedule_steps(video, summaries_wanted, categorization_wanted, tagging_wanted)` → `categorization_wanted(video, owner)`:
    - `preferences()` → `Preferences`; `preferences.categorization_available()`, `owner.categorizes()`
-   - `video.summary.status == Done` **or** (`preferences.categorization.without_summary` **and** `video.subtitles.wont_be_fetched()`)
+   - `video.summary.status == Done` **or** (`preferences.categorization.without_summary` **and** `video.subtitles.wont_be_fetched()` **and** `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` not `is_empty()`)
    - `video_categorizer.pending(video, owner)` → non-empty `Vec<Category>`
 2. `VideoSyncPlan::for_video(video, summaries_wanted, categorization_wanted, tagging_wanted, now)` → `Categorize` when `categorization_wanted && video.is_categorization_due(now)`
 3. `TaskRepository::schedule(Task::CategorizeVideo { video_id }, now)`
@@ -303,7 +321,7 @@ Categorization run:
    - `preferences_repository.find()` → `Preferences`; `categorization_available()` else `Skip::NotWanted`
    - `subject(video, &preferences)`:
      - `summary.status == Done` → `video_summary_repository.find(video.id)` → `CategorizationSubject::Summary(text)` (error when missing, as today)
-     - `preferences.categorization.without_summary && video.subtitles.wont_be_fetched()` → `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` → `CategorizationSubject::Details(details)`
+     - `preferences.categorization.without_summary && video.subtitles.wont_be_fetched()` → `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` → `Skip::NotWanted("the video has no description or tags")` when `is_empty()`, else `CategorizationSubject::Details(details)`
      - else `Skip::NotWanted("the video has no summary")`
    - `video_owner_finder.find(video)` → `owner.categorizes()`; `pending(video, owner)` empty → `Skip::NothingPending` → `finish`
    - `unchecked_call(&preferences)` → `CategorizationCall`; `check_server(&job)` → `LlmModel`; `checked(job, &model)`
@@ -324,17 +342,18 @@ Behaviour tests:
 2. `it_should_save_categorization_without_summary` — `PATCH /api/preferences` with only `categorization_without_summary` `true` answers 200 with `true` and every other preference unchanged.
 3. `it_should_keep_failed_verdicts_when_categorization_without_summary_changes` — a `failed` verdict and a Failed categorization survive turning the opt-in on; nothing is re-queued.
 4. `it_should_categorize_a_video_without_subtitles_from_its_details` — subtitles `Unavailable`, no summary, opt-in on, metadata with plot, genre and tags: one call whose user message holds `Description:`, `Genre:`, `YouTube tags:` and the no-summary note and no `Summary:`; the verdict is stored and the categorization Done.
-5. `it_should_categorize_without_subtitles_from_the_little_metadata_it_has` — no stored metadata: the user message has an empty description and genre and `YouTube tags: (none)`; still asked.
+5. `it_should_skip_a_video_without_subtitles_that_has_no_description_or_tags` — subtitles `Unavailable`, no summary, opt-in on, no stored metadata (and again with only a genre): the model is not asked, no verdict is stored and the categorization is unchanged.
 6. `it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_on` — Done summary and opt-in on: the user message holds `Summary:` and no `Description:`, `Genre:` or `YouTube tags:`.
 7. `it_should_skip_a_video_without_subtitles_when_the_opt_in_is_off` — subtitles `Unavailable`, opt-in off: the model is not asked, no verdict, categorization unchanged.
 8. `it_should_skip_a_video_whose_subtitles_are_still_pending` — subtitles `Pending` or `Retrying`, opt-in on: not asked, no verdict.
 9. `it_should_categorize_from_the_details_when_the_subtitle_retries_gave_up` — subtitles `Failed`, opt-in on: asked from the details.
-10. `it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_on` — sync of an `Unavailable`-subtitles video with a pending category and the opt-in on schedules `CategorizeVideo`.
+10. `it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_on` — sync of an `Unavailable`-subtitles video with a description, a pending category and the opt-in on schedules `CategorizeVideo`.
 11. `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_off` — same video, opt-in off: no `CategorizeVideo` scheduled.
 12. `it_should_not_schedule_a_categorization_while_subtitles_are_still_pending` — `Pending` subtitles, opt-in on: `FetchSubtitles` scheduled when due, never `CategorizeVideo`.
-13. `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_source_has_summaries_off` — channel with `summaries_enabled` `false` and `categorization_enabled` `true`, subtitles `Unavailable`, opt-in on: nothing scheduled.
-14. Web: `it hides the categorizing without subtitles switch while categorization is off` — the switch shows only while AI, summaries and categorization are on, and is off on a fresh install.
-15. Web: `it saves only categorization_without_summary when the switch is turned on` — turning it on names "Categorize videos without subtitles" in the save bar and sends a `PATCH /api/preferences` with only that field.
+13. `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags` — `Unavailable` subtitles, opt-in on, a pending category and no metadata (or metadata with only a genre): nothing scheduled.
+14. `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_source_has_summaries_off` — channel with `summaries_enabled` `false` and `categorization_enabled` `true`, subtitles `Unavailable`, opt-in on: nothing scheduled.
+15. Web: `it hides the categorizing without subtitles switch while categorization is off` — the switch shows only while AI, summaries and categorization are on, and is off on a fresh install.
+16. Web: `it saves only categorization_without_summary when the switch is turned on` — turning it on names "Categorize videos without subtitles" in the save bar and sends a `PATCH /api/preferences` with only that field.
 
 Infrastructure tests, `SqlitePreferencesRepository`:
 

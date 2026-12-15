@@ -52,7 +52,8 @@ no errors:
 | No summary | 60 | 97,130 | 45,172 | 753 | 4.0 s |
 
 - **Decision: the no-summary path is worth shipping, as an opt-in
-  (`categorize-without-summary`).** Without a summary the model makes 2 more
+  (`categorize-without-summary`), skipping a video with neither a description
+  nor YouTube tags.** Without a summary the model makes 2 more
   wrong and 3 more missed answers and passes 7 of 9 categories instead of 8
   (AI news and Coding tutorials fail). The misses come from titles that don't
   name the opening or the tool (three Jobava London games, `/wayfinder`, "De

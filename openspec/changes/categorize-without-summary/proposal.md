@@ -20,10 +20,14 @@ exactly as today.
   nothing; videos that become eligible are categorized on their next sync.
 - **Which videos qualify without a summary.** A video whose subtitles have
   settled without a file — `Unavailable` (a conclusive miss on a video at
-  least 7 days old) or `Failed` (the subtitle retries gave up). A video whose
-  subtitles are still `Pending` or `Retrying` waits: a summary may still come.
-  The video's source still needs both `summaries_enabled` and
-  `categorization_enabled`, and the category must still be pending for it.
+  least 7 days old) or `Failed` (the subtitle retries gave up) — and that has
+  a YouTube description or YouTube tags (non-empty). With neither it is
+  skipped: no call, no verdict, its categorization left as it is, since the
+  eval showed title and chapters alone give more wrong yeses; a genre alone
+  doesn't count. A video whose subtitles are still `Pending` or `Retrying`
+  waits: a summary may still come. The video's source still needs both
+  `summaries_enabled` and `categorization_enabled`, and the category must
+  still be pending for it.
 - **What the model is asked.** For a video with no summary the user message
   keeps the title, channel, length and chapters and adds the description
   (first 1,500 characters), genre and YouTube tags (first 15) — the fields
@@ -41,10 +45,12 @@ exactly as today.
   short description; it saves `categorization_without_summary`.
 - **Docs.** `doc/AI.md` and `doc/CATEGORIES.md`.
 - **Eval.** `evals/categories/eval.py` gains a `--no-summary` user-message
-  mode, to check the no-summary prompt doesn't misfile videos; a run on
-  Anthropic Haiku low costs about $0.03 and needs the user's go for the spend.
-  `videos.json` holds no description or YouTube tags, so the eval measures the
-  no-summary message with title and chapters only.
+  mode and `--provider openai` for an OpenAI-compatible server. The
+  2026-12-15 run on `deepseek-v4.1-flash` (with and without a summary) is in
+  `evals/categories/decisions.md`: without a summary 8 wrong / 11 missed
+  against 6 wrong / 8 missed on the same 58 videos, 7 of 9 categories
+  passing instead of 8. `videos.json` holds no description or YouTube tags,
+  so that run measured the message with title and chapters only.
 
 ## Capabilities
 
@@ -56,9 +62,11 @@ None.
 
 - `video-categorization`:
   - "When A Video Is Categorized" also schedules a video with no summary when
-    the opt-in is on and its subtitles are settled without a file
-  - new "Categorizing Without A Summary": the details the question holds and
-    the note that there is no summary
+    the opt-in is on, its subtitles are settled without a file and it has a
+    description or YouTube tags
+  - new "Categorizing Without A Summary": the details the question holds, the
+    note that there is no summary, and the skip when there are neither
+    description nor tags
   - "What The Model Is Asked" holds the no-summary user message
   - "Failed Verdicts Reset" and "Settings Changes Keep Verdicts" leave
     verdicts alone when `categorization_without_summary` changes
@@ -77,13 +85,15 @@ None.
     `PreferencesChange.categorization_without_summary`,
     `Preferences::changes_categorization` ignores it
   - `domain/video`: `Subtitles::wont_be_fetched`
-  - `domain/video_category`: `CategorizationSubject`, `VideoDetails`,
-    `CategorizationQuestion::new` takes the subject
+  - `domain/video_category`: `CategorizationSubject`, `VideoDetails` (with
+    `is_empty`), `CategorizationQuestion::new` takes the subject
   - `domain/services`: `VideoCategorizer` reads `VideoMetadata` and chooses the
-    subject, `VideoReconciler::categorization_wanted` opens the gate
+    subject, `VideoReconciler::categorization_wanted` reads it too and opens
+    the gate
 - Rust infrastructure: the stored preferences JSON gains
   `categorization_without_summary` (missing reads as `false`, no SQL
   migration); `serve.rs` passes the metadata repository to `VideoCategorizer`
+  (the reconciler already has it)
 - HTTP: preferences DTOs (`GET` and `PATCH /api/preferences`)
 - Web: `api/types.ts`, `lib/aiSettingsForm.ts`, `lib/aiChanges.ts`,
   `components/AiSettingsView.tsx`, the fixture builders in
@@ -93,7 +103,7 @@ None.
   the run needs them, `evals/categories/decisions.md`
 - Docs: `doc/AI.md`, `doc/CATEGORIES.md`
 - Cost: one model call per pending category only for videos the user opted
-  in to categorize without a summary
+  in to categorize without a summary that have a description or YouTube tags
 
 ```mermaid
 ---
