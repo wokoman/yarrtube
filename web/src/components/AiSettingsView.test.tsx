@@ -1127,6 +1127,31 @@ describe('AiSettingsView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Pick a decision model')
   })
 
+  it('it lists OpenRouter decision models with a placeholder when none is saved', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_categorization_model: null }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer({
+        models: [
+          anOpenRouterModel(),
+          anOpenRouterModel({
+            name: 'openai/gpt-6-luna-decisions',
+            display_name: 'GPT 6 Luna Decisions',
+          }),
+        ],
+      }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('combobox', { name: 'Categorization model' })
+    expect(optionTexts(model)).toEqual([
+      'Pick a model',
+      'nace-ai/drex-max-v2',
+      'openai/gpt-6-luna-decisions',
+    ])
+    expect(model).toHaveValue('')
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
