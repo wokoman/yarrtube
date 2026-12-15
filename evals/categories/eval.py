@@ -460,7 +460,7 @@ def fall_back(meta, system, video, pending, rows):
     return fallen
 
 
-def run_decisions(out, meta, system, prompts, videos, limit):
+def run_decisions(out, meta, system, prompts, videos, limit, reused):
     """--provider openrouter: one Decisions call per video about every pending category."""
     path = os.path.join(out, "verdicts.jsonl")
     done = {(r["video"], r["category"]) for r in jsonl(path)}
@@ -469,6 +469,13 @@ def run_decisions(out, meta, system, prompts, videos, limit):
         if not video.get("summary"):
             continue
         pending = {name: p for name, p in prompts["categories"].items() if (video["id"], name) not in done}
+        if not pending:
+            continue
+        for name in list(pending):
+            key = (video["id"], name, sha(pending[name]))
+            if key in reused:
+                append(path, reused[key])
+                del pending[name]
         if not pending:
             continue
         if limit is not None and calls >= limit:
@@ -509,7 +516,7 @@ def run_calls(out, meta, prompts, videos, limit, reuse):
     reused = reusable_rows(reuse, meta) if reuse else {}
     calls = 0
     if provider(meta) in DECISION_PROVIDERS:
-        return run_decisions(out, meta, system, prompts, videos, limit)
+        return run_decisions(out, meta, system, prompts, videos, limit, reused)
     for video in videos:
         if not video.get("summary"):
             continue
