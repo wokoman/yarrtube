@@ -30,7 +30,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.13 `it_should_reset_failed_taggings_when_the_openai_tagging_model_changes`
 - [x] 2.14 `it_should_summarize_with_the_openai_model_and_effort`: chat to `OpenAi` with the model, effort `low`, 16000 max output; summary stored with the model id.
 - [x] 2.15 `it_should_budget_from_the_capped_openai_context`: a 163840 window budgets from 131072.
-- [ ] 2.16 `it_should_budget_from_32768_when_openai_lists_no_window`
+- [x] 2.16 `it_should_budget_from_32768_when_openai_lists_no_window`
 - [ ] 2.17 `it_should_wait_when_no_openai_summaries_model_is_saved`: no call, status and attempts unchanged, +6 h.
 - [ ] 2.18 `it_should_wait_when_the_openai_model_isnt_listed`
 - [ ] 2.19 `it_should_wait_when_openai_is_unavailable_during_a_call`

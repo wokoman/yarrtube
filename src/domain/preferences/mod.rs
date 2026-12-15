@@ -28,7 +28,7 @@ pub use anthropic_settings::AnthropicSettings;
 pub use categorization_model::CategorizationModel;
 pub use categorization_prompt::CategorizationPrompt;
 pub use categorization_settings::CategorizationSettings;
-pub use context_length::ContextLength;
+pub use context_length::{ContextLength, UNLISTED_WINDOW};
 pub use errors::{ReadPreferencesError, UpdatePreferencesError};
 pub use openai_settings::OpenAiSettings;
 pub use playlist_order::PlaylistOrder;

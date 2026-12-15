@@ -2905,6 +2905,49 @@ fn it_should_budget_from_the_capped_openai_context() {
 }
 
 #[test]
+fn it_should_budget_from_32768_when_openai_lists_no_window() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let summary_repository = Arc::new(SqliteVideoSummaryRepository::new(db.database()));
+    let llm = Arc::new(
+        FakeLlmServerRepository::new(LlmServer {
+            version: None,
+            models: vec![LlmModel {
+                name: "deepseek-v4.1-flash".to_string(),
+                display_name: None,
+                size_bytes: None,
+                thinking: false,
+                context_window: None,
+            }],
+        })
+        .with_replies((0..10).map(|_| reply("Part.")).collect()),
+    );
+    let video = subtitled_video();
+    video_repository.insert(&video).unwrap();
+    preferences_repository.save(&openai_summaries_on()).unwrap();
+    seed_channel(&db, &video, true);
+    seed_transcript(&db, &video, "es");
+    let task = summarize_video_task(
+        &db,
+        video_repository,
+        preferences_repository,
+        summary_repository,
+        llm.clone(),
+        files_with(&srt_of(400, 4)),
+    );
+
+    run(&task, &video).unwrap();
+
+    let within_budget = sent_messages(&llm)
+        .iter()
+        .map(|messages| messages.chars() <= 81_600)
+        .collect::<Vec<_>>();
+    assert!(!within_budget.is_empty());
+    assert!(within_budget.into_iter().all(|within| within));
+}
+
+#[test]
 fn it_should_wait_when_the_anthropic_model_isnt_listed() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
