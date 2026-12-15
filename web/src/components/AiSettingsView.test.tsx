@@ -196,6 +196,22 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     ])
   })
 
+  it('shows "Connected to the OpenAI-compatible server, <n> models" after testing the connection', async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({ openai_available: true }),
+      'GET /api/llm/openai': anOpenAiServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'OpenAI-compatible' }))
+    await user.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    expect(
+      await screen.findByText('Connected to the OpenAI-compatible server, 2 models'),
+    ).toBeInTheDocument()
+  })
+
     it('hides the provider choice without an Anthropic key', async () => {
     mockApi({ 'GET /api/preferences': aPreferences({ anthropic_available: false }) })
     renderWithProviders(<AiSettingsView />)
