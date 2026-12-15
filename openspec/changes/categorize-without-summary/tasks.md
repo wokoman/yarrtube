@@ -31,8 +31,8 @@
 
 `SqlitePreferencesRepository`:
 
-- [ ] 3.1 `it_should_round_trip_categorization_without_summary`
-- [ ] 3.2 `it_should_read_preferences_without_categorization_without_summary_as_false`
+- [x] 3.1 `it_should_round_trip_categorization_without_summary`
+- [x] 3.2 `it_should_read_preferences_without_categorization_without_summary_as_false`
 
 ## 4. Verification
 

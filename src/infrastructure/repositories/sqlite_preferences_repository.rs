@@ -367,6 +367,47 @@ mod tests {
     }
 
     #[test]
+    fn it_should_round_trip_categorization_without_summary() {
+        let db = TestDatabase::new();
+        let repository = SqlitePreferencesRepository::new(db.database());
+        let preferences = Preferences {
+            categorization: CategorizationSettings {
+                without_summary: true,
+                ..CategorizationSettings::default()
+            },
+            ..Preferences::default()
+        };
+
+        repository.save(&preferences).unwrap();
+
+        assert_eq!(repository.find().unwrap(), Some(preferences));
+    }
+
+    #[test]
+    fn it_should_read_preferences_without_categorization_without_summary_as_false() {
+        let db = TestDatabase::new();
+        db.connection()
+            .execute(
+                "INSERT INTO preferences (id, data) VALUES (1, '{\"categorization_enabled\": true, \"categorization_model\": \"gemma3:4b\"}')",
+                [],
+            )
+            .unwrap();
+        let repository = SqlitePreferencesRepository::new(db.database());
+
+        assert_eq!(
+            repository.find().unwrap(),
+            Some(Preferences {
+                categorization: CategorizationSettings {
+                    enabled: true,
+                    model: CategorizationModel::new("gemma3:4b").unwrap(),
+                    ..CategorizationSettings::default()
+                },
+                ..Preferences::default()
+            })
+        );
+    }
+
+    #[test]
     fn it_should_round_trip_a_context_length_of_4096() {
         let db = TestDatabase::new();
         let repository = SqlitePreferencesRepository::new(db.database());
