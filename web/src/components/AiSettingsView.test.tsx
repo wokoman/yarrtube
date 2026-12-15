@@ -306,6 +306,29 @@ describe('AiSettingsView', () => {
     expect(subtitlesSwitch()).not.toBeInTheDocument()
   })
 
+  it('saves only categorization_without_summary when the switch is turned on', async () => {
+    const saved = { ...aiOn(), categorization_enabled: true }
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'PATCH /api/preferences': { ...saved, categorization_without_summary: true },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('switch', { name: 'Categorize videos without subtitles' }),
+    )
+
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent(
+      '1 unsaved change · Categorize videos without subtitles',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await screen.findByText('Saved')
+    expect(patchBodies(fetchMock)).toEqual([{ categorization_without_summary: true }])
+  })
+
   it('shows the shipped categorization prompt under its Prompt', async () => {
     mockApi({
       'GET /api/preferences': aPreferences({ ai_enabled: true, summaries_enabled: true, categorization_enabled: true }),
