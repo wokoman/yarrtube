@@ -304,15 +304,15 @@ impl VideoCategorizer {
                 .context("the video has no summary")?;
             return Ok(CategorizationSubject::Summary(summary.text));
         }
+        if !preferences.categorization.without_summary || !video.subtitles.wont_be_fetched() {
+            return Err(Skip::NotWanted("the video has no summary"));
+        }
         let metadata = self.video_metadata_repository.find(&video.id)?;
         let details = VideoDetails::of(metadata.as_ref());
-        if preferences.categorization.without_summary
-            && video.subtitles.wont_be_fetched()
-            && !details.is_empty()
-        {
-            return Ok(CategorizationSubject::Details(details));
+        if details.is_empty() {
+            return Err(Skip::NotWanted("the video has no description or tags"));
         }
-        Err(Skip::NotWanted("the video has no summary"))
+        Ok(CategorizationSubject::Details(details))
     }
 
     /// The call as saved, before the server says how the model is: what a
