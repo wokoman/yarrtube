@@ -2779,8 +2779,12 @@ fn it_should_keep_the_whole_prompt_when_rules_is_only_mentioned_inline() {
 fn it_should_suffix_colliding_question_keys() {
     let db = TestDatabase::new();
     let video = summarized_video();
-    let (upper, lower) = (prompted_category("AI-News"), prompted_category("AI News"));
-    seed(&db, &video, &[&upper, &lower]);
+    let (upper, lower, underscore) = (
+        prompted_category("AI-News"),
+        prompted_category("AI News"),
+        prompted_category("AI_News"),
+    );
+    seed(&db, &video, &[&upper, &lower, &underscore]);
     save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
     let llm = llm_replying(vec![]);
     let decision = Arc::new(
@@ -2788,6 +2792,7 @@ fn it_should_suffix_colliding_question_keys() {
             vec![decision_reply(&[
                 ("ai_news", Some(0.9)),
                 ("ai_news_2", Some(0.1)),
+                ("ai_news_3", Some(0.2)),
             ])],
         ),
     );
@@ -2801,7 +2806,7 @@ fn it_should_suffix_colliding_question_keys() {
         .iter()
         .map(|question| question.key.as_str())
         .collect::<Vec<_>>();
-    assert_eq!(keys, vec!["ai_news", "ai_news_2"]);
+    assert_eq!(keys, vec!["ai_news", "ai_news_2", "ai_news_3"]);
 }
 
 #[test]

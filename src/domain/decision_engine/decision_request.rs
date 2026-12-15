@@ -22,8 +22,8 @@ pub struct DecisionState {
 /// One `noul` question: the category slug, the ask and its criteria.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionQuestion {
-    /// Category slug: 1-64 ASCII letters, digits, `_` or `-`, unique in the
-    /// request.
+    /// Category slug: 1-64 lowercase ASCII letters, digits and `_`, unique
+    /// in the request.
     pub key: String,
     pub instructions: String,
     /// The category prompt's `Belongs:` and `Does not belong:` lines, when

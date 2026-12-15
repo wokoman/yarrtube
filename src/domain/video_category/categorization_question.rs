@@ -7,6 +7,7 @@ use crate::domain::llm_server::{LlmChat, MIN_CHAT_TIMEOUT};
 use crate::domain::preferences::ContextLength;
 use crate::domain::video::{Video, VideoChapter};
 use crate::domain::video_summary::SummaryText;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// Room for one category's thinking and answer: about the 12,288 measured for 9
@@ -120,7 +121,7 @@ impl CategorizationQuestion {
             Some(rules) => (rules, true),
             None => (prompt.trim(), false),
         };
-        let mut used_keys: Vec<String> = Vec::new();
+        let mut used_keys: BTreeSet<String> = BTreeSet::new();
         let questions = self
             .categories
             .iter()
@@ -302,16 +303,15 @@ fn slug(name: &str) -> String {
 }
 
 /// `key`, suffixed `_2`, `_3`… when a previous question already took it.
-fn unique_key(key: &str, used: &mut Vec<String>) -> String {
-    if !used.contains(&key.to_string()) {
-        used.push(key.to_string());
-        return key.to_string();
+fn unique_key(key: &str, used: &mut BTreeSet<String>) -> String {
+    let base = key.to_string();
+    if used.insert(base.clone()) {
+        return base;
     }
     let mut n = 2u64;
     loop {
         let candidate = with_suffix(key, &format!("_{n}"));
-        if !used.contains(&candidate) {
-            used.push(candidate.clone());
+        if used.insert(candidate.clone()) {
             return candidate;
         }
         n += 1;
