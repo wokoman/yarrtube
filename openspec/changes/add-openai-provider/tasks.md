@@ -69,7 +69,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 3.17 `it_should_list_models_with_their_context_windows`: `max_input_tokens`, `context_length`, neither.
 - [x] 3.18 `it_should_fail_the_check_on_an_answer_that_isnt_a_model_list`
 - [x] 3.19 `it_should_never_print_the_api_key`
-- [ ] 3.20 `it_should_list_models_and_answer_on_a_real_server`: contract test, `#[ignore]`, needs `YARRTUBE_OPENAI_API_URL` and `YARRTUBE_OPENAI_CONTRACT_MODEL`.
+- [x] 3.20 `it_should_list_models_and_answer_on_a_real_server`: contract test, `#[ignore]`, needs `YARRTUBE_OPENAI_API_URL` and `YARRTUBE_OPENAI_CONTRACT_MODEL`.
 
 `RoutingLlmServerRepository`:
 

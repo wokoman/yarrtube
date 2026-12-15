@@ -934,6 +934,47 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "needs YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL"]
+    fn it_should_list_models_and_answer_on_a_real_server() {
+        let (Ok(api_url), Ok(model)) = (
+            std::env::var("YARRTUBE_OPENAI_API_URL"),
+            std::env::var("YARRTUBE_OPENAI_CONTRACT_MODEL"),
+        ) else {
+            eprintln!("skipping: set YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL");
+            return;
+        };
+        let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: api_url.trim().trim_end_matches('/').to_string(),
+            api_key: std::env::var("YARRTUBE_OPENAI_API_KEY")
+                .ok()
+                .filter(|key| !key.trim().is_empty())
+                .map(OpenAiApiKey::new),
+        });
+
+        let server = repository.find().expect("GET /models should answer");
+        assert!(
+            server.model(&model).is_some(),
+            "the server should list {model}"
+        );
+        let reply = repository
+            .chat(&LlmChat {
+                model,
+                system: "Reply with OK.".to_string(),
+                user: "Say OK.".to_string(),
+                context_length: 12288,
+                temperature: 0.0,
+                thinking: false,
+                effort: Effort::Low,
+                max_output_tokens: 1024,
+                format: None,
+                timeout: Duration::from_secs(120),
+            })
+            .expect("POST /chat/completions should answer");
+
+        assert!(!reply.content.trim().is_empty(), "the model should answer");
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
