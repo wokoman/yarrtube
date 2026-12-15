@@ -299,9 +299,13 @@ impl VideoSummarizer {
             }
             AiProvider::OpenAi => {
                 let settings = &preferences.openai;
-                let model = settings.summaries_model.clone().unwrap_or_default();
-                let listed = self.check_server(connection, &model)?;
-                Ok(SummaryCall::openai(&model, settings, &listed))
+                let Some(model) = settings.summaries_model.as_ref() else {
+                    return Err(Skip::Unavailable(anyhow!(
+                        "no OpenAI-compatible summaries model is saved"
+                    )));
+                };
+                let listed = self.check_server(connection, model)?;
+                Ok(SummaryCall::openai(model, settings, &listed))
             }
         }
     }
