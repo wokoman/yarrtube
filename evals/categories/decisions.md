@@ -9,11 +9,111 @@ Nothing passes the bar yet. The app ships **`qwen3:4b` with thinking**, prompt
 [`v2-batch`](../../prompts/categorization/v2-batch.md), temperature 0, one call
 per video about all its pending categories (Auto `num_ctx`, 16384 for 9; output
 cap 1,365 per category, at least 3072), and one call per category for a video
-that call can't answer. See the two entries below the newest.
+that call can't answer. See the Anthropic and batch entries below.
 
 **On Anthropic (`add-anthropic-provider`): `claude-haiku-5-5` at effort
-`low`**, same prompt and batching: 8 of 9 categories pass. See the newest
-entry.
+`low`**, same prompt and batching: 8 of 9 categories pass. See the
+[2026-11-13 entry](#2026-11-13--anthropic--claude-haiku-5-5-with---batch-effort-low).
+
+**On OpenRouter Decisions (eval only): `typesafe/jev-1.14` at threshold
+0.55**, 9 of 9 categories pass. See the [2026-12-15 entry](#2026-12-15--decisions-api--one-noul-question-per-category-14-models).
+
+## 2026-12-15 · Decisions API · one `noul` question per category, 14 models
+
+OpenRouter's Decisions API (`POST https://openrouter.ai/api/v1/decisions`),
+14 models on the same 58 videos and 9 category prompts. One request per video:
+`state` is the video details (title, channel, duration, chapters, summary),
+`questions` is one `noul` per category keyed by its slug. Per question,
+`instructions` carries the category prompt's description and the `v2` rules,
+`criteria.true` is the prompt's `Belongs:` line and `criteria.false` its
+`Does not belong:` line. A decisions model answers with a probability and no
+text, so rows store `p` where chat rows store `reason`; `belongs` is
+`p >= --threshold` and `--run <id> --threshold` re-scores the stored
+probabilities without calling the model. Cost is the exact `usage.cost` from
+OpenRouter. Runs: [`jev-1.14`](results/2026-12-15_1927_prompt-v2_typesafe-jev-1.14_decisions/report.md)
+(and the other 13 `*_decisions` directories under `results/`).
+
+Wrong / missed / categories passing. Pass needs at most 1 wrong per category
+and no errors; `best` is the lowest total wrong + missed among thresholds
+0.05–0.95 that pass the most categories:
+
+| Model | Cost (58 videos) | At 0.50: wrong / missed / pass | Best threshold: wrong / missed / pass |
+|---|---|---|---|
+| `typesafe/jev-1.14` | $0.0063 | 6 / 9 / 8 | 0.55: 5 / 10 / 9 |
+| `openai/gpt-6-luna-decisions` | $0.0196 | 7 / 8 / 8 | 0.90: 3 / 10 / 9 |
+| `liquid/d1.3-ultra` | $0.0055 | 11 / 7 / 6 | 0.70: 4 / 11 / 9 |
+| `google/gemini-decision-1` | $0.0157 | 11 / 9 / 4 | 0.75: 2 / 13 / 9 |
+| `microsoft/microsoft-decision-1.1` | $0.0058 | 13 / 5 / 4 | 0.85: 5 / 14 / 9 |
+| `heygen/heygen-decision-1` | $0.0603 | 61 / 3 / 2 | 0.95: 3 / 20 / 9 |
+| `perplexity/pplx-decider-v1.3:free` | $0 | 76 / 6 / 4 | 0.90: 4 / 21 / 9 |
+| `nace-ai/drex-max-v2` | $0.0081 | 7 / 7 / 8 | 0.95: 3 / 22 / 9 |
+| `upstage/solar-decide-flash` | $0.0207 | 28 / 8 / 4 | 0.90: 2 / 23 / 9 |
+| `perplexity/pplx-decider-flash-v1.3:free` | $0 | 70 / 10 / 2 | 0.80: 6 / 24 / 9 |
+| `cloudflare/clef-2` | $0.0376 | 50 / 4 / 2 | 0.85: 4 / 26 / 9 |
+| `cloudflare/clef-flash` | $0.0057 | 36 / 7 / 3 | 0.85: 3 / 30 / 9 |
+| `scaledown/classify-1` | $0.0144 | 26 / 9 / 2 | 0.75: 1 / 33 / 9 |
+| `antdigital/lingdt-decision-fast-1.0:free` | $0 | 26 / 19 / 6 | 0.95: 13 / 22 / 7 |
+
+Per category at each model's best threshold, next to Haiku low (`--batch`).
+Wrong / missed / errors; pass needs at most 1 wrong:
+
+| Category | Labeled | Haiku low | Pass | jev 0.55 | Pass | Luna 0.90 | Pass |
+|---|---|---|---|---|---|---|---|
+| Jobava London | 5 | 0 / 1 / 0 | yes | 0 / 1 / 0 | yes | 0 / 1 / 0 | yes |
+| Sicilian | 7 | 0 / 0 / 0 | yes | 0 / 0 / 0 | yes | 0 / 0 / 0 | yes |
+| Chess gameplays | 13 | 1 / 0 / 0 | yes | 0 / 2 / 0 | yes | 0 / 0 / 0 | yes |
+| Science News | 9 | 1 / 0 / 0 | yes | 1 / 0 / 0 | yes | 1 / 0 / 0 | yes |
+| AI news | 10 | 2 / 3 / 0 | no | 1 / 4 / 0 | yes | 1 / 4 / 0 | yes |
+| Tech | 4 | 0 / 2 / 0 | yes | 0 / 2 / 0 | yes | 0 / 2 / 0 | yes |
+| Politics and Economy News | 4 | 0 / 0 / 0 | yes | 1 / 0 / 0 | yes | 0 / 1 / 0 | yes |
+| Food for thought | 9 | 1 / 2 / 0 | yes | 1 / 1 / 0 | yes | 0 / 2 / 0 | yes |
+| Coding tutorials | 5 | 1 / 0 / 0 | yes | 1 / 0 / 0 | yes | 1 / 0 / 0 | yes |
+| **Total** | | **6 / 8 / 0** | **8** | **5 / 10 / 0** | **9** | **3 / 10 / 0** | **9** |
+
+| | Calls | Input tokens | Output tokens | Cost (58 videos) |
+|---|---|---|---|---|
+| jev-1.14 | 58 | 149,792 | 9,976 | $0.0063 |
+| gpt-6-luna-decisions | 58 | 195,882 | 0 | $0.0196 |
+| drex-max-v2 | 58 | 134,682 | 19,790 | $0.0081 |
+| Haiku low (`--batch`, for reference) | 58 | 174,394 | ~28,000 | $0.031 |
+
+- **Recommendation: `typesafe/jev-1.14` at threshold 0.55.** It is the only
+  model whose passing threshold is near 0.5, and it passes all 9 categories:
+  5 wrong and 10 missed against Haiku low's 6 wrong, 8 missed and 8 passes,
+  for a fifth of the cost ($0.0063 vs $0.031) and 0.2 s per video against 2.8 s. Every
+  category answered; no fallback calls to pay for. At its own default 0.50 it
+  fails Food for thought (2 wrong) on one run and passes only 7 with 7 wrong
+  on another: 0.55 passes all 9 on both.
+- **Probabilities are not calibrated to 0.5 for this question.** Every other
+  model, `clef`, `pplx-decider` and friends included, passes all 9 only at
+  0.70–0.95, trading wrong answers for misses: at 0.5 most say yes to far too
+  many unrelated videos (up to 76 wrong), and at 0.9 they miss 21–33 of the
+  53 positives. A configurable threshold (or per-model/per-category) is
+  needed if other models are offered; 0.5 as the only default only works for
+  jev, and even then 0.55 passes the bar.
+- The next best at default 0.50: `openai/gpt-6-luna-decisions` (8 passes,
+  7 wrong / 8 missed; $0.0196), `nace-ai/drex-max-v2` (8 passes, 7 / 7,
+  $0.0081; 9 passes only at 0.95 with 22 missed) and `liquid/d1.3-ultra`
+  (6 passes, 11 / 7; 9 passes at 0.70 with 4 wrong / 11 missed, $0.0055).
+- Other runs are in the 0.5–3.5 cent range; the three free models are the
+  weakest and the dearest models (`heygen`, $0.0603; `clef-2`, $0.0376) are
+  not better. A rerun of jev at 0.5 differed slightly (6 vs 7 wrong): treat
+  one run as one sample.
+- AI news is again the hardest category: every topper misses 4 of its 10
+  (Haiku 3); the category prompts are the next thing to tune, not the model.
+- `POST /api/v1/decisions` is the live route and returns `answers` keyed by
+  question slug, each `{type: "noul", noul: p, confidence}` or
+  `{type: "refusal"}`. The docs' API reference still shows
+  `/api/alpha/decisions`, same body. Decisions models return no text, so
+  there is no `reason` to show in the UI: `p` is the only signal to store.
+- `GET /api/v1/models?output_modalities=decisions` listed 48 models on
+  2026-12-15: from $0 (6 free entries, aliases included: the two Perplexity
+  deciders, `antdigital/lingdt-decision-fast-1.0` and `respan/span-01-lite`) to $0.00000024 per input token
+  (`cloudflare/clef-2`), plus `parallel/decisions-fast` at $0.001 per
+  request. 34 went untested, among them `baseten/bison-1` and `liquid`'s
+  aliases: `liquid/d1.3-ultra` and `microsoft` had earlier 429s at a 58-call
+  burst; the eval now retries 429 three times, 20 s apart. Total OpenRouter
+  spend across all 14 runs: about $0.20.
 
 ## 2026-11-13 · Anthropic · claude-haiku-5-5 with `--batch`, effort low
 

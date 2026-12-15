@@ -61,6 +61,18 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think      # again with t
   model, no credit or no connection stops the run, resumed with `--run`. A
   run's provider and effort are fixed when it starts, and its report ends
   with its token totals and an estimated cost.
+- **Decisions**: `--provider openrouter` runs the model on OpenRouter's
+  Decisions API (`POST /api/v1/decisions`) instead of chat completions, with
+  the key in `YARRTUBE_OPENROUTER_API_KEY` (else the pi CLI's
+  `~/.pi/agent/auth.json`, never printed). One request per video, one `noul`
+  question per category: `state` is the video details, `instructions` the
+  category description plus the `v2` rules, `criteria` the prompt's `Belongs:`
+  and `Does not belong:` lines. One request covers every category, so
+  `--batch` doesn't apply, and no text comes back: rows store `p` where chat
+  rows store `reason`, and `belongs` is `p >= --threshold` (default 0.5). The
+  report sweeps thresholds 0.05–0.95 and ends with tokens and the exact
+  `usage.cost` charged. `--run <id> --threshold T` re-scores the stored
+  probabilities without calling the model.
 - **Batch**: `--batch` asks as the app does: every category in one call per
   video, with prompt [`v2-batch`](../../prompts/categorization/v2-batch.md)
   and a schema keyed by category name. `num_ctx` is the app's Auto for the
@@ -79,6 +91,7 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think      # again with t
 python3 -I evals/categories/eval.py --model qwen3:4b --think           # one call per category
 python3 -I evals/categories/eval.py --model qwen3:4b --think --batch   # one call per video
 python3 -I evals/categories/eval.py --provider anthropic --model claude-haiku-5-5 --batch --effort low
+python3 -I evals/categories/eval.py --provider openrouter --model typesafe/jev-1.14
 ```
 
 `--limit 10` run first: thinking with an enforced JSON format hasn't been tried

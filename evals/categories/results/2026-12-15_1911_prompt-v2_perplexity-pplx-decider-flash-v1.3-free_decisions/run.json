@@ -1,0 +1,14 @@
+{
+  "model": "perplexity/pplx-decider-flash-v1.3:free",
+  "think": false,
+  "prompt_version": "v2",
+  "system_sha": "47de19c910",
+  "num_ctx": 4096,
+  "temperature": 0.0,
+  "max_output": 3072,
+  "batch": false,
+  "fallback": false,
+  "provider": "openrouter",
+  "effort": "medium",
+  "threshold": 0.5
+}
