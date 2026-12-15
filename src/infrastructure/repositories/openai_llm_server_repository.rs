@@ -133,15 +133,15 @@ impl OpenAiLlmServerRepository {
                 exceeded_context: false,
             };
         }
-        let refusal = if let Some(refusal) = refusal {
-            Some(refusal)
-        } else if finish_reason == Some("content_filter") {
-            Some("the answer was filtered by content_filter".to_string())
-        } else if content.trim().is_empty() {
-            Some("the answer is empty".to_string())
-        } else {
-            None
-        };
+        let refusal = refusal.or_else(|| {
+            if finish_reason == Some("content_filter") {
+                Some("the answer was filtered by content_filter".to_string())
+            } else if content.trim().is_empty() {
+                Some("the answer is empty".to_string())
+            } else {
+                None
+            }
+        });
         if let Some(refusal) = refusal {
             return LlmReply {
                 content: String::new(),
