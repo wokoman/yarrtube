@@ -8,6 +8,7 @@ use crate::domain::video::{
     StepStatus, Video, VideoId, VideoOwner, VideoStatus, VideoSyncChanges, VideoSyncPlan,
     VideoSyncStep, VideoTarget, nfo_path_for,
 };
+use crate::domain::video_category::VideoDetails;
 use crate::domain::video_metadata::VideoMetadata;
 use crate::infrastructure::repositories::filesystem_video_file_repository::VideoFileRepository;
 use crate::infrastructure::repositories::sqlite_preferences_repository::PreferencesRepository;
@@ -244,12 +245,32 @@ impl VideoReconciler {
         Ok(self.preferences_repository.find()?.unwrap_or_default())
     }
 
-    /// Whether `video` has categories pending for the AI.
+    /// Whether `video` should be categorized now: its source and the
+    /// preferences allow it, it has a summary or details to judge from, and
+    /// categories pending for the AI.
     fn categorization_wanted(&self, video: &Video, owner: &VideoOwner) -> anyhow::Result<bool> {
+        let preferences = self.preferences()?;
         Ok(owner.categorizes()
-            && self.preferences()?.categorization_available()
-            && video.summary.status == StepStatus::Done
+            && preferences.categorization_available()
+            && self.has_subject_to_categorize(video, &preferences)?
             && !self.video_categorizer.pending(video, owner)?.is_empty())
+    }
+
+    /// Summarized, or without a summary under the opt-in with a description
+    /// or YouTube tags.
+    fn has_subject_to_categorize(
+        &self,
+        video: &Video,
+        preferences: &Preferences,
+    ) -> anyhow::Result<bool> {
+        if video.summary.status == StepStatus::Done {
+            return Ok(true);
+        }
+        if !preferences.categorization.without_summary || !video.subtitles.wont_be_fetched() {
+            return Ok(false);
+        }
+        let metadata = self.video_metadata_repository.find(&video.id)?;
+        Ok(!VideoDetails::of(metadata.as_ref()).is_empty())
     }
 
     /// Whether `video` is one for the AI to tag.

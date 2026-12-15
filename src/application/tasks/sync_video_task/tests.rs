@@ -2891,6 +2891,41 @@ fn it_should_not_schedule_a_categorization_without_a_generated_summary() {
 }
 
 #[test]
+fn it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_on() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = uncaptioned_video();
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_categorization(&db, &video, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        task_repository.list_non_completed().unwrap(),
+        vec![pending_task(1, &categorize_video(&video))]
+    );
+}
+
+#[test]
 fn it_should_not_schedule_a_categorization_when_the_source_has_categorization_off() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
@@ -3437,6 +3472,50 @@ fn downloaded_video() -> Video {
             )
             .with_chapters(vec![], fixed_timestamp())
     }
+}
+
+/// A downloaded video whose subtitles are Unavailable, so it has no
+/// summary.
+fn uncaptioned_video() -> Video {
+    Video {
+        subtitles: Subtitles::unavailable_at(None),
+        ..downloaded_video()
+    }
+}
+
+fn categorization_without_summary_on() -> Preferences {
+    Preferences {
+        categorization: CategorizationSettings {
+            without_summary: true,
+            ..categorization_on().categorization
+        },
+        ..categorization_on()
+    }
+}
+
+/// Stores `video`'s metadata with a description, a genre and YouTube tags.
+fn seed_metadata(db: &TestDatabase, video: &Video) {
+    let directory = tempfile::tempdir().unwrap();
+    SqliteVideoMetadataRepository::new(db.database())
+        .save(
+            &video.id,
+            &VideoMetadata::new(
+                "My Video",
+                "A description of the video.",
+                "Some Channel",
+                "Some Channel",
+                fixed_timestamp(),
+                Some("Sports".to_string()),
+                vec!["chess".to_string()],
+                "yt1",
+                None,
+                "My Video",
+                fixed_timestamp(),
+            ),
+            &video.episode_number.unwrap(),
+            &directory.path().join("video.nfo"),
+        )
+        .unwrap();
 }
 
 /// Stores `video` as the only video of `my_channel()`.
