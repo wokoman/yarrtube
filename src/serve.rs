@@ -1599,6 +1599,15 @@ mod tests {
     }
 
     #[test]
+    fn it_should_have_no_openai_config_without_a_url() {
+        let configs = [None, Some(""), Some("  ")].map(|url| {
+            openai_config_from(url.map(str::to_string), Some("sk-test".to_string())).is_some()
+        });
+
+        assert_eq!(configs, [false, false, false]);
+    }
+
+    #[test]
     fn it_should_request_the_plex_syncs_at_startup_only_if_plex_is_configured() {
         let queued: Vec<Vec<String>> = [
             None,
