@@ -72,9 +72,7 @@ impl SummaryCall {
     fn anthropic(settings: &AnthropicSettings, listed: &LlmModel) -> Self {
         Self {
             model: settings.summaries_model.clone(),
-            context_length: ContextLength::of_window(
-                listed.context_window.or(Some(UNLISTED_WINDOW)),
-            ),
+            context_length: ContextLength::of_window(listed.context_window),
             max_output_tokens: HOSTED_SUMMARY_MAX_OUTPUT_TOKENS,
             temperature: 0.0,
             thinking: false,

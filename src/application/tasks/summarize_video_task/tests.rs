@@ -2867,6 +2867,56 @@ fn it_should_budget_from_the_capped_anthropic_context() {
 }
 
 #[test]
+fn it_should_budget_from_131072_when_anthropic_lists_no_window() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let summary_repository = Arc::new(SqliteVideoSummaryRepository::new(db.database()));
+    let llm = Arc::new(
+        FakeLlmServerRepository::new(LlmServer {
+            version: None,
+            models: vec![LlmModel {
+                name: "claude-haiku-5-5".to_string(),
+                display_name: Some("Claude Haiku 5.5".to_string()),
+                size_bytes: None,
+                thinking: false,
+                context_window: None,
+            }],
+        })
+        .with_replies(vec![reply("A."), reply("B."), reply("All.")]),
+    );
+    let video = subtitled_video();
+    video_repository.insert(&video).unwrap();
+    preferences_repository
+        .save(&anthropic_summaries_on())
+        .unwrap();
+    seed_channel(&db, &video, true);
+    seed_transcript(&db, &video, "es");
+    let task = summarize_video_task(
+        &db,
+        video_repository,
+        preferences_repository,
+        summary_repository,
+        llm.clone(),
+        files_with(&srt_of(400, 4)),
+    );
+
+    run(&task, &video).unwrap();
+
+    assert!(!llm.chats().is_empty());
+    assert!(
+        llm.chats()
+            .iter()
+            .all(|chat| chat.context_length == 131_072)
+    );
+    let within_budget = sent_messages(&llm)
+        .iter()
+        .map(|messages| messages.chars() <= 326_400)
+        .collect::<Vec<_>>();
+    assert_eq!(within_budget, vec![true, true, true]);
+}
+
+#[test]
 fn it_should_budget_from_the_capped_openai_context() {
     // 400 lines of 1000 characters: two parts within ~326400, the budget at
     // the 131072 cap, where Ollama's default 12288 would need fourteen.
