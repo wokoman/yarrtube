@@ -1218,6 +1218,25 @@ describe('AiSettingsView', () => {
     expect(patchBodies(fetchMock)).toHaveLength(1)
   })
 
+  it("it says the key isn't set when the decisions engine is saved without one", async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_available: false }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const card = within(await screen.findByRole('group', { name: 'Categorization' }))
+    expect(
+      card.getByText(
+        'Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.',
+      ),
+    ).toBeInTheDocument()
+    const engines = within(card.getByRole('radiogroup', { name: 'Categorization engine' }))
+    expect(engines.getAllByRole('radio').map((radio) => radio.getAttribute('value'))).toEqual([
+      'chat',
+    ])
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
