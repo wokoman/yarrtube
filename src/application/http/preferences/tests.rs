@@ -1438,6 +1438,70 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
 }
 
 #[tokio::test]
+async fn it_should_accept_ai_on_openai_when_disabled_features_have_no_model() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            anthropic: false,
+            openai: true,
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        ai_provider: Some("openai".to_string()),
+        summaries_enabled: Some(true),
+        tagging_enabled: Some(false),
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            ai_enabled: true,
+            ai_provider: "openai".to_string(),
+            summaries_enabled: true,
+            tagging_enabled: false,
+            openai_available: true,
+            openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            ai_enabled: true,
+            ai_provider: AiProvider::OpenAi,
+            summaries: SummarySettings {
+                enabled: true,
+                ..SummarySettings::default()
+            },
+            tagging: TaggingSettings {
+                enabled: false,
+                ..TaggingSettings::default()
+            },
+            openai: OpenAiSettings {
+                summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+                ..OpenAiSettings::default()
+            },
+            ..Preferences::default()
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_reject_ai_on_openai_without_a_model_for_an_enabled_feature() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
