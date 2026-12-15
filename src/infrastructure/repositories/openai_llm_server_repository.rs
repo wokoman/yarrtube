@@ -840,6 +840,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_list_models_with_their_context_windows() {
+        let mut server = mockito::Server::new();
+        let models = server
+            .mock("GET", "/v1/models")
+            .match_header("authorization", "Bearer sk-test")
+            .with_body(
+                r#"{"data":[
+                    {"id":"glm-5.3-flash","max_input_tokens":1048576},
+                    {"id":"deepseek-v4.1-flash","context_length":163840},
+                    {"id":"bare-model"},
+                    {"id":"both","max_input_tokens":100,"context_length":200}
+                ]}"#,
+            )
+            .create();
+
+        let result = repository(&server).find();
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Ok(LlmServer {
+                version: None,
+                models: vec![
+                    model("bare-model", None),
+                    model("both", Some(100)),
+                    model("deepseek-v4.1-flash", Some(163_840)),
+                    model("glm-5.3-flash", Some(1_048_576)),
+                ],
+            })
+        );
+        models.assert();
+    }
+
+    fn model(name: &str, context_window: Option<u32>) -> LlmModel {
+        LlmModel {
+            name: name.to_string(),
+            display_name: None,
+            size_bytes: None,
+            thinking: false,
+            context_window,
+        }
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
