@@ -9,11 +9,60 @@ Nothing passes the bar yet. The app ships **`qwen3:4b` with thinking**, prompt
 [`v2-batch`](../../prompts/categorization/v2-batch.md), temperature 0, one call
 per video about all its pending categories (Auto `num_ctx`, 16384 for 9; output
 cap 1,365 per category, at least 3072), and one call per category for a video
-that call can't answer. See the two entries below the newest.
+that call can't answer. See the qwen3:4b and Haiku entries below.
 
 **On Anthropic (`add-anthropic-provider`): `claude-haiku-5-5` at effort
-`low`**, same prompt and batching: 8 of 9 categories pass. See the newest
+`low`**, same prompt and batching: 8 of 9 categories pass. See the 2026-11-13
 entry.
+
+## 2026-12-15 · OpenAI-compatible · deepseek-v4.1-flash, with and without a summary
+
+Runs, the shipped setup (`--batch`, prompt `v2-batch`, output cap scaled to the
+categories, the schema as strict structured output), through `--provider
+openai` against oddin-llm (`https://llm.oddin.gg/v1`):
+[`with a summary`](results/2026-12-15_1941_prompt-v2-batch_deepseek-v4.1-flash_openai_batch/report.md)
+(58 videos, the 2 without a summary skipped) and
+[`--no-summary`](results/2026-12-15_1937_prompt-v2-batch_deepseek-v4.1-flash_openai_batch_no-summary/report.md)
+(60 videos, the message the app sends for a video that will never have a
+summary: description, genre and YouTube tags instead of the summary, and the
+line saying there is no summary). `videos.json` holds no description, genre or
+tags, so the no-summary message carried only the title, channel, length and
+chapters; a real video adds those three fields, so this is the pessimistic
+case.
+
+Wrong / missed / errors on the same 58 videos. Pass needs at most 1 wrong and
+no errors:
+
+| Category | Labeled | With summary | Pass | No summary | Pass |
+|---|---|---|---|---|---|
+| Jobava London | 5 | 0 / 1 / 0 | yes | 0 / 2 / 0 | yes |
+| Sicilian | 7 | 0 / 0 / 0 | yes | 0 / 0 / 0 | yes |
+| Chess gameplays | 13 | 0 / 0 / 0 | yes | 0 / 0 / 0 | yes |
+| Science News | 9 | 1 / 0 / 0 | yes | 1 / 1 / 0 | yes |
+| AI news | 10 | 1 / 4 / 0 | yes | 2 / 4 / 0 | no |
+| Tech | 4 | 0 / 2 / 0 | yes | 0 / 1 / 0 | yes |
+| Politics and Economy News | 4 | 1 / 0 / 0 | yes | 1 / 0 / 0 | yes |
+| Food for thought | 9 | 1 / 1 / 0 | yes | 1 / 2 / 0 | yes |
+| Coding tutorials | 5 | 2 / 0 / 0 | no | 3 / 1 / 0 | no |
+| **Total** | | **6 / 8 / 0** | **8** | **8 / 11 / 0** | **7** |
+
+| | Calls | Input tokens | Output tokens | Output tokens per video | Time per video |
+|---|---|---|---|---|---|
+| With summary | 58 | 98,620 | 33,633 | 580 | 3.5 s |
+| No summary | 60 | 97,130 | 45,172 | 753 | 4.0 s |
+
+- **Decision: the no-summary path is worth shipping, as an opt-in
+  (`categorize-without-summary`).** Without a summary the model makes 2 more
+  wrong and 3 more missed answers and passes 7 of 9 categories instead of 8
+  (AI news and Coding tutorials fail). The misses come from titles that don't
+  name the opening or the tool (three Jobava London games, `/wayfinder`, "De
+  20 minutos a 1 segundo"), the wrongs are the same kind the with-summary run
+  makes. On the 2 videos without a summary in `videos.json` it answered Chess
+  gameplays right and missed Jobava London. With description and YouTube tags,
+  which this run couldn't give it, it should do at least as well; measuring
+  that needs those fields in `videos.json`.
+- Cost: oddin-llm's `deepseek-v4.1-flash`, no Anthropic spend. Reasoning
+  tokens are included in the reported output tokens.
 
 ## 2026-11-13 · Anthropic · claude-haiku-5-5 with `--batch`, effort low
 

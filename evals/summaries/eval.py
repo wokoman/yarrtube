@@ -34,6 +34,8 @@ ANTHROPIC_MAX_OUT = 16000  # a summary call's max_tokens: thinking + answer
 ANTHROPIC_CTX = 131072  # the app's cap on the model's context window, for the input budget
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2026-10-21"
+OPENAI_URL = "YARRTUBE_OPENAI_API_URL"  # base URL ending in /v1
+OPENAI_KEY = "YARRTUBE_OPENAI_API_KEY"  # optional: local servers take none
 # $ per million tokens, from the Anthropic price list (2026-11). Haiku's
 # rate goes up for a prompt over 100K tokens.
 PRICES = {
@@ -200,6 +202,55 @@ def anthropic_chat(model, system, user, fmt, effort, max_out, timeout):
     text = "".join(b["text"] for b in r.get("content", []) if b.get("type") == "text").strip()
     if not text:
         return None, {**st, "error": f"empty answer (stop_reason {r.get('stop_reason')})"}
+    return text, st
+
+
+def openai_chat(model, system, user, fmt, max_out, timeout):
+    """One POST /chat/completions call to an OpenAI-compatible server, shaped as
+    the app's OpenAI adapter sends it: (answer text, stats), or (None, stats with
+    `error`) for a rejected call."""
+    url = os.environ.get(OPENAI_URL)
+    if not url:
+        sys.exit(f"--provider openai needs {OPENAI_URL} set")
+    body = {"model": model, "max_tokens": max_out,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if fmt:
+        body["response_format"] = {"type": "json_schema", "strict": True,
+                                   "json_schema": {"name": "answer", "schema": fmt}}
+    headers = {"Content-Type": "application/json"}
+    key = os.environ.get(OPENAI_KEY)
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(url.rstrip("/") + "/chat/completions", json.dumps(body).encode(), headers)
+    t0 = time.time()
+    stop = "Nothing lost: resume with --run."
+    try:
+        r = json.load(urllib.request.urlopen(req, timeout=timeout))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            message = json.loads(raw)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = raw[:300]
+        if e.code in (401, 402, 403, 404):
+            sys.exit(f"The OpenAI-compatible server answered {e.code}: {message}. {stop}")
+        if e.code == 400:
+            return None, {"error": message[:300], "s": round(time.time() - t0, 1)}
+        raise  # 408, 429, 5xx: as the other providers do
+    except (TimeoutError, socket.timeout):
+        return None, {"error": "timed out", "s": round(time.time() - t0, 1)}
+    except urllib.error.URLError as e:
+        sys.exit(f"can't reach the OpenAI-compatible server at {url}: {e.reason}. {stop}")
+    usage = r.get("usage", {})
+    st = {"s": round(time.time() - t0, 1), "in": usage.get("prompt_tokens"), "out": usage.get("completion_tokens")}
+    choice = (r.get("choices") or [{}])[0]
+    if choice.get("finish_reason") == "length":
+        return None, {**st, "error": f"hit the {max_out}-token output limit"}
+    if choice.get("finish_reason") == "content_filter":
+        return None, {**st, "error": "refused (content_filter)"}
+    text = ((choice.get("message") or {}).get("content") or "").strip()
+    if not text:
+        return None, {**st, "error": f"empty answer (finish_reason {choice.get('finish_reason')})"}
     return text, st
 
 

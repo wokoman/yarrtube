@@ -50,7 +50,28 @@ Categories:
 
 Answer in JSON with one entry per category, keyed by its name: "reason", one sentence on what the video \
 covers and how it fits that category, then "belongs", true or false."""
+# --no-summary mirrors the app's message for a video that will never have a
+# summary: the details tagging uses (description, genre, YouTube tags) instead
+# of the summary, and the note telling the model there is none.
+BATCH_USER_NO_SUMMARY = """Title: {title}
+Channel: {channel}
+Duration: {minutes} minutes
+Chapters:
+{chapter_list}
+Description: {description}
+Genre: {genre}
+YouTube tags: {youtube_tags}
+No summary: this video has no subtitles, so there is no summary. Decide from the details above, and answer \
+belongs false when they aren't enough to tell.
+
+Categories:
+
+{category_list}
+
+Answer in JSON with one entry per category, keyed by its name: "reason", one sentence on what the video \
+covers and how it fits that category, then "belongs", true or false."""
 MAX_WRONG_PER_CATEGORY = 1  # the pass bar, see decisions.md
+PROVIDERS = ("ollama", "anthropic", "openai")
 
 
 def auto_num_ctx(categories):
@@ -182,10 +203,16 @@ def user_message(template, video, name, category_prompt):
                 chapter_list=chapters or "(none)", summary=video["summary"], name=name, category_prompt=category_prompt)
 
 
-def batch_user_message(video, categories):
+def batch_user_message(video, categories, no_summary=False):
     """--batch: the video once, then every category asked about, by name."""
     chapters = "\n".join(f"{summaries_eval.clock(c['start_seconds'])} {c['title']}" for c in video["chapters"])
     listed = "\n\n".join(f"### {name}\n{prompt}" for name, prompt in categories.items())
+    if no_summary:
+        tags = ", ".join(video.get("tags") or []) or "(none)"
+        return fill(BATCH_USER_NO_SUMMARY, title=video["title"], channel=video["channel"],
+                    minutes=video["duration_seconds"] // 60, chapter_list=chapters or "(none)",
+                    description=video.get("description") or "", genre=video.get("genre") or "",
+                    youtube_tags=tags, category_list=listed)
     return fill(BATCH_USER, title=video["title"], channel=video["channel"], minutes=video["duration_seconds"] // 60,
                 chapter_list=chapters or "(none)", summary=video["summary"], category_list=listed)
 
@@ -228,6 +255,9 @@ def chat(meta, schema, system, user, max_output):
     if meta.get("provider") == "anthropic":
         text, row = summaries_eval.anthropic_chat(meta["model"], system, user, schema, meta["effort"], max_output, 1800)
         return row, text
+    if meta.get("provider") == "openai":
+        text, row = summaries_eval.openai_chat(meta["model"], system, user, schema, max_output, 1800)
+        return row, text
     body = {"model": meta["model"], "stream": False, "truncate": False, "shift": False, "think": meta["think"],
             "format": schema, "options": {"num_ctx": meta["num_ctx"], "temperature": meta["temperature"],
                                           "num_predict": max_output},
@@ -264,7 +294,8 @@ def ask_batch(meta, system, video, categories):
     """--batch: one call about every category in `categories`; one row per
     category, each carrying the whole call's stats and its id."""
     max_output = meta["max_output"] or max_output_for(len(categories), meta["num_ctx"])
-    row, text = chat(meta, batch_schema(list(categories)), system, batch_user_message(video, categories), max_output)
+    row, text = chat(meta, batch_schema(list(categories)), system,
+                     batch_user_message(video, categories, meta.get("no_summary")), max_output)
     row = {**row, "call": f"{video['id']}@{time.time():.3f}"}
     if text is None:
         return {name: row for name in categories}
@@ -298,6 +329,7 @@ def reusable_rows(run_id, meta):
     settings = json.load(open(os.path.join(source, "run.json")))
     keys = ["model", "think", "temperature", "num_ctx", "max_output", "system_sha", "batch", "fallback"]
     keys += ["effort"] if meta.get("provider") == "anthropic" else []  # effort means nothing to Ollama
+    keys += ["no_summary"]
     if any(settings.get(k) != meta.get(k) for k in keys) or provider(settings) != provider(meta):
         sys.exit(f"--reuse: {run_id} has other settings")
     return {(r["video"], r["category"], r["prompt_sha"]): r for r in jsonl(os.path.join(source, "verdicts.jsonl"))
@@ -315,7 +347,7 @@ def run_calls(out, meta, prompts, videos, limit, reuse):
     reused = reusable_rows(reuse, meta) if reuse else {}
     calls = 0
     for video in videos:
-        if not video.get("summary"):
+        if not video.get("summary") and not meta.get("no_summary"):
             continue
         if meta.get("batch"):
             pending = {name: p for name, p in prompts["categories"].items() if (video["id"], name) not in done}
@@ -366,16 +398,19 @@ def render(run_id, meta, prompts, videos, labels, rows):
     labeled = {i for i, l in labels.items() if l is not None}
     model = (f"model `{meta['model']}` on Anthropic, effort {meta['effort']}, adaptive thinking"
              if provider(meta) == "anthropic" else
+             f"model `{meta['model']}` on an OpenAI-compatible server"
+             if provider(meta) == "openai" else
              f"model `{meta['model']}` on Ollama, thinking {'on' if meta['think'] else 'off'}, "
              f"temperature {meta['temperature']}, num_ctx {meta['num_ctx']}")
     settings = (f"{model}, prompt {meta['prompt_version']}, "
                 f"max output {meta['max_output'] or 'scaled to the categories asked'}, "
                 + ("one call per video (--batch)" if meta.get("batch") else "one call per video + category")
-                + (", each category left without an answer asked alone" if meta.get("fallback") else ""))
+                + (", each category left without an answer asked alone" if meta.get("fallback") else "")
+                + (", no summary (title, chapters and the no-summary note)" if meta.get("no_summary") else ""))
     out = [f"# Categorization eval: {run_id}", "", settings, ""]
     total = len(videos) * len(categories)
     out += [f"{len(rows)} of {total} calls done."]
-    skipped = [v for v in videos if not v.get("summary")]
+    skipped = [v for v in videos if not v.get("summary")] if not meta.get("no_summary") else []
     if skipped:
         out += [f"{len(skipped)} videos have no summary and weren't asked about: run `--summarize`."]
     if not labeled:
@@ -487,7 +522,10 @@ def main():
     ap.add_argument("--max-output", type=int, help=f"output token cap, for a new run (default {MAX_OUTPUT}; "
                                                    "with --batch, scaled to the categories in each call)")
     ap.add_argument("--temperature", type=float, default=TEMPERATURE, help="for a new run (Ollama only)")
-    ap.add_argument("--provider", choices=summaries_eval.PROVIDERS, help="who runs the model, for a new run (default ollama)")
+    ap.add_argument("--provider", choices=PROVIDERS, help="who runs the model, for a new run (default ollama)")
+    ap.add_argument("--no-summary", action="store_true",
+                    help="ask about videos without a summary as the app does for a video with no subtitles, "
+                         "with --batch: description, genre, YouTube tags and the no-summary note instead of the summary")
     ap.add_argument("--effort", choices=summaries_eval.EFFORTS,
                     help="output_config.effort with --provider anthropic, for a new run (default medium)")
     ap.add_argument("--run", help="existing run id to resume / re-score")
@@ -500,6 +538,8 @@ def main():
         return summarize_missing(a.model or SUMMARY_MODEL)
     if not a.run and not a.model:
         sys.exit("give --model for a new run, or --run to resume one")
+    if a.no_summary and not a.batch:
+        sys.exit("--no-summary needs --batch: only the batch user message has the no-summary shape")
 
     a.prompt = a.prompt or (BATCH_PROMPT_VERSION if a.batch else PROMPT_VERSION)
     categories = len(load_category_prompts(CATEGORY_PROMPTS)["categories"])
@@ -510,9 +550,14 @@ def main():
     anthropic = a.provider == "anthropic"
     if anthropic and (a.think or a.temperature != TEMPERATURE):
         sys.exit("--think and --temperature are Ollama only: Anthropic uses adaptive thinking and its own sampling")
-    think = f"effort-{a.effort or 'medium'}" if anthropic else "think-on" if a.think else "think-off"
+    if a.provider == "openai" and (a.think or a.temperature != TEMPERATURE):
+        sys.exit("--think and --temperature are Ollama only: the OpenAI-compatible call sends neither")
+    think = (f"effort-{a.effort or 'medium'}" if anthropic else
+             "openai" if a.provider == "openai" else
+             "think-on" if a.think else "think-off")
     run_id = a.run or (datetime.datetime.now().strftime("%Y-%m-%d_%H%M") +
-                       f"_prompt-{a.prompt}_{a.model.replace(':', '-')}_{think}" + ("_batch" if a.batch else ""))
+                       f"_prompt-{a.prompt}_{a.model.replace(':', '-')}_{think}" + ("_batch" if a.batch else "")
+                       + ("_no-summary" if a.no_summary else ""))
     out = os.path.join(ROOT, "results", run_id)
     meta_path = os.path.join(out, "run.json")
     snapshot = os.path.join(out, "category-prompts.md")
@@ -527,13 +572,16 @@ def main():
         json.dump({"model": a.model, "think": a.think, "prompt_version": a.prompt, "system_sha": sha(system),
                    "num_ctx": a.num_ctx, "temperature": None if anthropic else a.temperature,
                    "max_output": a.max_output, "batch": a.batch, "fallback": a.batch,
-                   "provider": a.provider or "ollama", "effort": a.effort or "medium"},
+                   "provider": a.provider or "ollama", "effort": a.effort or "medium",
+                   "no_summary": a.no_summary},
                   open(meta_path, "w"), indent=2)
     meta = json.load(open(meta_path))
     meta["provider"] = provider(meta)
     for flag in ("provider", "effort"):  # a resumed run keeps its own
         if a.run and getattr(a, flag) and getattr(a, flag) != meta.get(flag):
             sys.exit(f"run {run_id} uses {flag} {meta.get(flag)}, not {getattr(a, flag)}")
+    if a.run and a.no_summary and not meta.get("no_summary"):  # a resumed run keeps its own mode, like provider
+        sys.exit(f"run {run_id} asks with the summary, not with --no-summary")
     if meta["provider"] == "anthropic":
         summaries_eval.anthropic_key()
     prompts = load_category_prompts(snapshot)
