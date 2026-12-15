@@ -10,7 +10,6 @@ import {
   aVideo,
   anAnthropicServer,
   anOllamaServer,
-  anOpenAiServer,
   mockApi,
   renderWithProviders,
 } from '@/test/helpers'
