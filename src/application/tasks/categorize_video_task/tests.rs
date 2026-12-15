@@ -2902,6 +2902,51 @@ fn it_should_ask_a_refused_question_alone_and_store_the_others() {
     );
 }
 
+#[test]
+fn it_should_fall_back_per_category_when_the_decision_request_is_rejected() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let (food, tech) = (prompted_category("Food"), prompted_category("Tech"));
+    seed(&db, &video, &[&food, &tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            Err(rejected_error()),
+            decision_reply(&[("food", Some(0.8))]),
+            decision_reply(&[("tech", Some(0.2))]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    let requests = decision.requests();
+    let keys = requests
+        .iter()
+        .map(|request| {
+            request
+                .questions
+                .iter()
+                .map(|question| question.key.as_str())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec![vec!["food", "tech"], vec!["food"], vec!["tech"]]);
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        by_category([
+            decision_verdict(&video, &food, Verdict::Yes, 0.8),
+            decision_verdict(&video, &tech, Verdict::No, 0.2),
+        ])
+    );
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
