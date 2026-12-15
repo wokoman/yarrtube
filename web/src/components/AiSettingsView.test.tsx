@@ -10,6 +10,8 @@ import {
   aVideo,
   anAnthropicServer,
   anOllamaServer,
+  anOpenRouterModel,
+  anOpenRouterServer,
   mockApi,
   renderWithProviders,
 } from '@/test/helpers'
@@ -1039,6 +1041,22 @@ describe('AiSettingsView', () => {
     expect(within(guide).queryByRole('heading')).not.toBeInTheDocument()
     expect(guide).not.toHaveTextContent('## ')
   })
+  it('it hides the decision engine option without an OpenRouter key', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({
+        categorization_engine: 'chat',
+        openrouter_available: false,
+        openrouter_categorization_model: null,
+      }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const engines = await screen.findByRole('radiogroup', { name: 'Categorization engine' })
+    expect(within(engines).getByRole('radio', { name: 'Chat model' })).toBeChecked()
+    expect(within(engines).queryByRole('radio', { name: 'Decision model' })).not.toBeInTheDocument()
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
@@ -1086,4 +1104,18 @@ function patchBodies(fetchMock: ReturnType<typeof mockApi>): unknown[] {
   return fetchMock.mock.calls
     .filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
     .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+}
+
+/** AI with summaries and categorization on, running on OpenRouter decision models. */
+function onDecisions(overrides: Partial<Preferences> = {}): Preferences {
+  return aPreferences({
+    ai_enabled: true,
+    ollama_url: 'http://mac.local:11434',
+    summaries_enabled: true,
+    categorization_enabled: true,
+    categorization_engine: 'decisions',
+    openrouter_available: true,
+    openrouter_categorization_model: 'nace-ai/drex-max-v2',
+    ...overrides,
+  })
 }
