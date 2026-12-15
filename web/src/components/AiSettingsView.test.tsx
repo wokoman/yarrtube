@@ -1242,6 +1242,14 @@ describe('AiSettingsView', () => {
       'Threshold must be between 0 and 1 (got 1.5)',
     )
     expect(patchBodies(fetchMock)).toHaveLength(1)
+
+    await user.clear(threshold)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Context length and temperature must be numbers',
+    )
+    expect(patchBodies(fetchMock)).toHaveLength(1)
   })
 
   it("it says the key isn't set when the decisions engine is saved without one", async () => {

@@ -195,17 +195,17 @@ function AiSettings({ saved }: { saved: Preferences }) {
   }
 
   const save = () => {
-    const threshold = patch.openrouter_categorization_threshold
-    if (
-      threshold !== undefined &&
-      (!Number.isFinite(threshold) || threshold < 0 || threshold > 1)
-    ) {
-      setSaveError(`Threshold must be between 0 and 1 (got ${threshold})`)
+    if (hasInvalidNumber(patch)) {
+      setSaveError('Context length and temperature must be numbers')
       savedFlash.clear()
       return
     }
-    if (hasInvalidNumber(patch)) {
-      setSaveError('Context length and temperature must be numbers')
+    const threshold = patch.openrouter_categorization_threshold
+    if (
+      threshold !== undefined &&
+      (threshold < 0 || threshold > 1)
+    ) {
+      setSaveError(`Threshold must be between 0 and 1 (got ${threshold})`)
       savedFlash.clear()
       return
     }
