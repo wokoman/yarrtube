@@ -3121,6 +3121,51 @@ fn it_should_wait_when_the_decision_model_isnt_listed() {
     assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
 }
 
+#[test]
+fn it_should_count_a_decision_server_fault_as_a_failed_attempt() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            Err(anyhow::anyhow!("503 service unavailable")),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision);
+
+    let result = run(&task, &video);
+
+    assert!(matches!(
+        result,
+        Ok(TaskOutcome::RunAgainAt { run_at, .. }) if run_at == later() + chrono::Duration::minutes(10)
+    ));
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Retrying,
+                attempts: RetryAttempts {
+                    failed: 1,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video
+        })
+    );
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
