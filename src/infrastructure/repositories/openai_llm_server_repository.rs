@@ -241,13 +241,21 @@ impl OpenAiLlmServerRepository {
             return Ok(response);
         }
         let message = Self::api_error(response).message;
-        Err(match status {
-            StatusCode::UNAUTHORIZED
-            | StatusCode::PAYMENT_REQUIRED
-            | StatusCode::FORBIDDEN
-            | StatusCode::NOT_FOUND => Self::unavailable(status, &message),
-            _ => Self::answered(status, &message),
+        Err(if Self::unavailable_status(status) {
+            Self::unavailable(status, &message)
+        } else {
+            Self::answered(status, &message)
         })
+    }
+
+    const fn unavailable_status(status: StatusCode) -> bool {
+        matches!(
+            status,
+            StatusCode::UNAUTHORIZED
+                | StatusCode::PAYMENT_REQUIRED
+                | StatusCode::FORBIDDEN
+                | StatusCode::NOT_FOUND
+        )
     }
 
     /// A call the server answered `status` with `error`: unavailable for a
@@ -256,15 +264,14 @@ impl OpenAiLlmServerRepository {
     /// fault.
     fn failed(status: StatusCode, error: &ApiError) -> anyhow::Result<LlmReply> {
         let message = error.message.as_str();
+        if Self::unavailable_status(status) {
+            return Err(Self::unavailable(status, message));
+        }
         match status {
             StatusCode::BAD_REQUEST if error.exceeded_context => {
                 Ok(LlmReply::refused_as_too_long(message))
             }
             StatusCode::BAD_REQUEST => Ok(LlmReply::refused(message)),
-            StatusCode::UNAUTHORIZED
-            | StatusCode::PAYMENT_REQUIRED
-            | StatusCode::FORBIDDEN
-            | StatusCode::NOT_FOUND => Err(Self::unavailable(status, message)),
             _ => Err(Self::answered(status, message)),
         }
     }
