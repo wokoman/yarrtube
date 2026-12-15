@@ -2994,6 +2994,64 @@ fn it_should_count_a_rejected_single_decision_request_as_a_failed_attempt() {
     );
 }
 
+#[test]
+fn it_should_give_up_on_the_eleventh_failed_decision_categorization() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        categorization: StepState {
+            status: StepStatus::Retrying,
+            attempts: RetryAttempts {
+                failed: 10,
+                last_failed_at: Some(fixed_timestamp()),
+            },
+        },
+        ..summarized_video()
+    };
+    let tech = prompted_category("Tech");
+    seed(&db, &video, &[&tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            Err(rejected_error()),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision);
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![decision_failed_verdict(&video, &tech)]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Failed,
+                attempts: RetryAttempts {
+                    failed: 11,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video.clone()
+        })
+    );
+    assert_eq!(
+        SqliteVideoCategoriesRepository::new(db.database())
+            .find_many(&[video.id.clone()])
+            .unwrap(),
+        vec![VideoCategories::none(video.id.clone())]
+    );
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
