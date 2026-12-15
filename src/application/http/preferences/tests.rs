@@ -2403,6 +2403,23 @@ async fn it_should_reject_a_blank_decision_model() {
     );
 }
 
+#[tokio::test]
+async fn it_should_reject_a_threshold_out_of_range() {
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(1.5),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(any_preferences_updater(), request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Threshold must be between 0 and 1 (got 1.5)"
+        ))
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
