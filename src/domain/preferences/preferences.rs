@@ -227,7 +227,24 @@ impl Preferences {
                     .anthropic_tagging_effort
                     .unwrap_or(self.anthropic.tagging_effort),
             },
-            openai: self.openai,
+            openai: OpenAiSettings {
+                summaries_model: change
+                    .openai_summaries_model
+                    .or(self.openai.summaries_model),
+                summaries_effort: change
+                    .openai_summaries_effort
+                    .unwrap_or(self.openai.summaries_effort),
+                categorization_model: change
+                    .openai_categorization_model
+                    .or(self.openai.categorization_model),
+                categorization_effort: change
+                    .openai_categorization_effort
+                    .unwrap_or(self.openai.categorization_effort),
+                tagging_model: change.openai_tagging_model.or(self.openai.tagging_model),
+                tagging_effort: change
+                    .openai_tagging_effort
+                    .unwrap_or(self.openai.tagging_effort),
+            },
             plex_playlists: PlexPlaylistSettings {
                 watched: change
                     .plex_playlist_watched

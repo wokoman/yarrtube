@@ -4,9 +4,9 @@ use crate::application::http::test_support::categorization_resetter;
 use crate::domain::category::{Category, CategoryColor, CategoryId, CategoryName, CategoryPrompt};
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationSettings, PlaylistOrder, PlaylistWatched,
-    PlexPlaylistSettings, Preferences, ProviderAvailability, ResolvedPreferences, SummarySettings,
-    TaggingModel, TaggingSettings,
+    AiProvider, AnthropicSettings, CategorizationSettings, OpenAiSettings, PlaylistOrder,
+    PlaylistWatched, PlexPlaylistSettings, Preferences, ProviderAvailability, ResolvedPreferences,
+    SummarySettings, TaggingModel, TaggingSettings,
 };
 use crate::domain::services::{PlexEpisodeFinder, PlexLabelSyncer, VideoOwnerFinder};
 use crate::domain::task::{ScheduledTask, Task, TaskStatus};
@@ -1431,6 +1431,80 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
                 categorization_model: CategorizationModel::new("claude-opus-5-5").unwrap(),
                 categorization_effort: Effort::Medium,
                 ..Default::default()
+            },
+            ..ollama_settings
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_save_the_openai_provider_and_settings() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let ollama_settings = Preferences {
+        summaries: SummarySettings {
+            model: SummaryModel::new("gemma3:4b").unwrap(),
+            ..SummarySettings::default()
+        },
+        ..Preferences::default()
+    };
+    repository.save(&ollama_settings).unwrap();
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            anthropic: false,
+            openai: true,
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_provider: Some("openai".to_string()),
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        openai_summaries_effort: Some("high".to_string()),
+        openai_categorization_model: Some("glm-5.3-flash".to_string()),
+        openai_categorization_effort: Some("medium".to_string()),
+        openai_tagging_model: Some("deepseek-v4.1-flash".to_string()),
+        openai_tagging_effort: Some("medium".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            summaries_model: "gemma3:4b".to_string(),
+            ai_provider: "openai".to_string(),
+            openai_available: true,
+            openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+            openai_summaries_effort: "high".to_string(),
+            openai_categorization_model: Some("glm-5.3-flash".to_string()),
+            openai_categorization_effort: "medium".to_string(),
+            openai_tagging_model: Some("deepseek-v4.1-flash".to_string()),
+            openai_tagging_effort: "medium".to_string(),
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings {
+                summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+                summaries_effort: Effort::High,
+                categorization_model: Some(
+                    crate::domain::preferences::CategorizationModel::new("glm-5.3-flash").unwrap()
+                ),
+                categorization_effort: Effort::Medium,
+                tagging_model: Some(TaggingModel::new("deepseek-v4.1-flash").unwrap()),
+                tagging_effort: Effort::Medium,
             },
             ..ollama_settings
         })
