@@ -16,7 +16,7 @@ flowchart TB
     client(["Web UI / HTTP client"])
     api["HTTP API (axum)"]
     services["Domain services<br/>ChannelCreator, ChannelVideoReconciler,<br/>VideoDownloader, ..."]
-    external(["YouTube API / yt-dlp / filesystem /<br/>Plex / Ollama / Anthropic API"])
+    external(["YouTube API / yt-dlp / filesystem /<br/>Plex / Ollama / Anthropic / OpenRouter"])
 
     subgraph db["SQLite"]
         direction LR
@@ -180,8 +180,14 @@ Every external system sits behind a port (a trait) with a real adapter and a
   updates itself hourly, running alone in the `Exclusive` lane.
 - **LLM** ([AI features](AI.md)): summaries, categorization and tagging go
   through one port, `LlmServerRepository`, with an Ollama adapter and an Anthropic
-  one; a router picks the adapter from the saved provider. An unreachable
-  provider makes the step wait without spending a retry attempt.
+  one; a router picks the adapter from the saved provider. Categorization can
+  instead use the decision engine: the `DecisionRepository` port has one
+  adapter, `OpenRouterDecisionsRepository`, and `DecisionModelSearcher` lists
+  its decision models for the settings page. An unreachable provider makes the
+  step wait without spending a retry attempt; decision errors map the same way
+  (unreachable, rejected key/model/budget wait; server fault retries; rejected
+  call falls back per category). Decision verdicts store the model's
+  `probability` while `reason` stays empty.
 - **Plex** ([Plex](PLEX.md), [Categories](CATEGORIES.md)): reached only
   from the background, never from an HTTP request. Three jobs: scan a show
   folder after a download, new subtitles or a show move, sync watch state both ways
@@ -215,7 +221,7 @@ Jellyfin read it without configuration:
 | Rust behavior tests | HTTP handlers, tasks, subscribers | The real wiring (services + in-memory SQLite), faking only external boundaries. Assert the response, the persisted state and the events/tasks produced. |
 | Rust repository tests | inline in the SQLite repositories | Queries and mapping against in-memory SQLite with migrations applied. |
 | Web tests | `web/` (Vitest, Testing Library) | Pure logic and components, with only `fetch` mocked. |
-| Contract tests | next to each adapter, `#[ignore]`d | Adapters against the real `yt-dlp`, YouTube and Anthropic APIs, so the fakes stay honest. Local only. |
+| Contract tests | next to each adapter, `#[ignore]`d | Adapters against the real `yt-dlp`, YouTube, Anthropic and OpenRouter APIs, so the fakes stay honest. Local only. |
 | End-to-end tests | `e2e-tests/` (Playwright) | The real Docker image driven through real browsers against fake YouTube, Plex and LLM services. Runs in CI on every pull request. |
 
 `scripts/run-tests.sh --all` runs every suite; see

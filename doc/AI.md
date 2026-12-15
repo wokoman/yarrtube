@@ -35,13 +35,44 @@ Pick a provider:
 Set `YARRTUBE_ANTHROPIC_API_KEY` (see [Installation](INSTALLATION.md)). The
 key is never stored, returned or logged.
 
+### OpenRouter decision models
+
+Categorization can ask OpenRouter's Decisions API instead of the selected chat
+provider (summaries and tagging keep using the chat provider). Set
+`YARRTUBE_OPENROUTER_API_KEY` (see [Installation](INSTALLATION.md)); the key is
+never stored, returned or logged.
+
+In **Settings → AI → Categorization**, choose **Decision model**, pick a model
+from OpenRouter's list, and set **Threshold** (0.55 by default). There is no
+default model; the eval's pick is `typesafe/jev-1.14` in
+[evals/categories/decisions.md](../evals/categories/decisions.md). A video is
+put in a category when the model's probability is at or above the threshold.
+Changing the threshold re-scores the stored decision verdicts immediately from
+their stored probabilities, with no API call.
+
+Decision calls send the video's state (title, channel, duration, chapters and
+summary) and one `noul` question per category, built from the category's AI
+prompt. They take no temperature, thinking, effort or context-length setting.
+Each call costs about $0.0064 per 58 categorizations (`typesafe/jev-1.14`,
+December 2026), and a decision verdict stores its probability with no reason.
+
+Errors map to the task's retry state as follows: an unreachable OpenRouter, a
+rejected key, an unknown model or an exhausted budget makes categorization wait
+6 hours without spending an attempt. A server fault (a 429 that isn't a spend
+limit, or a 5xx) counts as a failed attempt. A rejected call (another 400, a
+timeout, a dropped connection or a malformed answer) falls back to one call per
+category; a single rejected call counts as a failed attempt, and after 11 failed
+attempts the video is marked failed for that category.
+
 ### Turn it on
 
 1. In **Settings → AI**, turn on **AI features** and pick the provider.
    **Test connection** checks it answers.
 2. Turn on **Summaries** and/or **Categorization**, each with its own model.
-   You can tune the prompts and other parameters in the advanced settings.
-   **Tagging** is on already and needs neither.
+   Under **Categorization**, pick **Chat model** (the selected provider) or
+   **Decision model** (OpenRouter; see above). You can tune the prompts and
+   other parameters in the advanced settings. **Tagging** is on already and
+   needs neither.
 3. On each channel or playlist (add or edit dialog), tick **Summarize
    videos** and/or **Categorize videos**.
 4. For categorization, give each category an **AI prompt**: open the
@@ -108,6 +139,9 @@ From my own tests:
 
 - **No Anthropic option in Settings → AI**: yarrtube isn't reading
   `YARRTUBE_ANTHROPIC_API_KEY`. Check it's set on the container and restart
+  it.
+- **No Decision model option in Settings → AI**: yarrtube isn't reading
+  `YARRTUBE_OPENROUTER_API_KEY`. Check it's set on the container and restart
   it.
 - **No summary**: check the video has subtitles, that its channel or
   playlist has **Summarize videos** ticked, and use **Test connection**.
