@@ -39,7 +39,7 @@ use crate::infrastructure::shared::domain_events::domain_events_consumer::{
 use crate::infrastructure::shared::task_executor::{HandlerRegistry, TaskExecutor};
 use crate::infrastructure::shared::web_assets::WebAssets;
 use crate::infrastructure::shared::{sqlite_connection, sqlite_migrations};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use axum::Router;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
@@ -187,7 +187,7 @@ pub(crate) fn build_infrastructure() -> Result<InfrastructureContainer> {
         avatars_path: avatars_path(),
         ytdlp_path: target_path(),
         anthropic: anthropic_config(),
-        openai: openai_config(),
+        openai: openai_config()?,
     })
 }
 
@@ -477,24 +477,41 @@ fn anthropic_config_from(
 
 /// `YARRTUBE_OPENAI_API_URL` (non-empty) plus optional
 /// `YARRTUBE_OPENAI_API_KEY`.
-fn openai_config() -> Option<OpenAiConfig> {
+fn openai_config() -> Result<Option<OpenAiConfig>> {
     openai_config_from(
         non_empty_env("YARRTUBE_OPENAI_API_URL"),
         non_empty_env("YARRTUBE_OPENAI_API_KEY"),
     )
 }
 
-fn openai_config_from(api_url: Option<String>, api_key: Option<String>) -> Option<OpenAiConfig> {
-    let api_url = api_url?.trim().trim_end_matches('/').to_string();
-    if api_url.is_empty() {
-        return None;
+fn openai_config_from(
+    api_url: Option<String>,
+    api_key: Option<String>,
+) -> Result<Option<OpenAiConfig>> {
+    let Some(api_url) = api_url
+        .map(|url| url.trim().to_string())
+        .filter(|url| !url.is_empty())
+    else {
+        if api_key.as_deref().is_some_and(|key| !key.trim().is_empty()) {
+            warn!("YARRTUBE_OPENAI_API_KEY is ignored without YARRTUBE_OPENAI_API_URL");
+        }
+        return Ok(None);
+    };
+    let trimmed = api_url.trim_end_matches('/');
+    let valid = ["http://", "https://"].iter().any(|scheme| {
+        trimmed
+            .strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    });
+    if !valid {
+        bail!("YARRTUBE_OPENAI_API_URL must be an http(s) URL (got \"{api_url}\")");
     }
-    Some(OpenAiConfig {
-        api_url,
+    Ok(Some(OpenAiConfig {
+        api_url: trimmed.to_string(),
         api_key: api_key
             .filter(|key| !key.trim().is_empty())
             .map(OpenAiApiKey::new),
-    })
+    }))
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
@@ -1363,6 +1380,7 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::tasks::log_capture::captured_log_lines;
     use crate::infrastructure::shared::sqlite_connection::TestDatabase;
     use axum::body::{Body, to_bytes};
     use axum::http::Request;
@@ -1615,11 +1633,13 @@ mod tests {
             Some("http://127.0.0.1:9999/v1/".to_string()),
             Some("  ".to_string()),
         )
+        .unwrap()
         .unwrap();
         let keyed = openai_config_from(
             Some("http://127.0.0.1:9999/v1".to_string()),
             Some("sk-test".to_string()),
         )
+        .unwrap()
         .unwrap();
 
         assert_eq!(config.api_url, "http://127.0.0.1:9999/v1");
@@ -1630,10 +1650,42 @@ mod tests {
     #[test]
     fn it_should_have_no_openai_config_without_a_url() {
         let configs = [None, Some(""), Some("  ")].map(|url| {
-            openai_config_from(url.map(str::to_string), Some("sk-test".to_string())).is_some()
+            openai_config_from(url.map(str::to_string), Some("sk-test".to_string()))
+                .unwrap()
+                .is_some()
         });
 
         assert_eq!(configs, [false, false, false]);
+    }
+
+    #[test]
+    fn it_should_warn_when_only_the_openai_key_is_set() {
+        let logs = captured_log_lines(|| {
+            openai_config_from(None, Some("sk-test".to_string())).unwrap();
+        });
+
+        assert_eq!(
+            logs,
+            vec![
+                "WARN YARRTUBE_OPENAI_API_KEY is ignored without YARRTUBE_OPENAI_API_URL"
+                    .to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn it_should_reject_an_openai_url_that_isnt_http() {
+        let result = openai_config_from(Some("ftp://example.com/v1".to_string()), None);
+
+        assert_eq!(
+            result
+                .map(|config| config.is_some())
+                .map_err(|e| e.to_string()),
+            Err(
+                "YARRTUBE_OPENAI_API_URL must be an http(s) URL (got \"ftp://example.com/v1\")"
+                    .to_string()
+            )
+        );
     }
 
     #[test]
