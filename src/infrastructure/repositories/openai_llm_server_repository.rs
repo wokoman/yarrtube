@@ -106,6 +106,12 @@ impl OpenAiLlmServerRepository {
                 "OpenAI-compatible server answered without choices"
             ));
         };
+        if choice.error.is_some() || choice.finish_reason.as_deref() == Some("error") {
+            let message = choice
+                .error
+                .map_or_else(String::new, ErrorBody::into_message);
+            return Err(Self::answered(StatusCode::OK, &message));
+        }
         Ok(Self::reply(choice, response.usage.unwrap_or_default()))
     }
 
@@ -405,6 +411,7 @@ struct Choice {
     #[serde(default)]
     message: Message,
     finish_reason: Option<String>,
+    error: Option<ErrorBody>,
 }
 
 #[derive(Default, Deserialize)]
@@ -922,6 +929,27 @@ mod tests {
             Err((
                 false,
                 "OpenAI-compatible server answered 200 OK: Bad gateway".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn it_should_fail_on_an_error_inside_a_choice_as_a_server_fault() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"partial..."},"finish_reason":"error","error":{"code":502,"message":"Provider returned error"}}],"usage":{"prompt_tokens":900,"completion_tokens":4}}"#,
+            )
+            .create();
+
+        assert_eq!(
+            repository(&server)
+                .chat(&chat())
+                .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}"))),
+            Err((
+                false,
+                "OpenAI-compatible server answered 200 OK: Provider returned error".to_string()
             ))
         );
     }
