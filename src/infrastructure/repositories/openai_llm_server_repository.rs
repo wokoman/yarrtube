@@ -126,7 +126,10 @@ impl OpenAiLlmServerRepository {
             reasoning,
         } = choice.message;
         let content = content.unwrap_or_default();
-        let thinking = reasoning_content.or(reasoning).unwrap_or_default();
+        let thinking = reasoning_content
+            .filter(|text| !text.is_empty())
+            .or(reasoning)
+            .unwrap_or_default();
         let refusal = if finish_reason == Some("length") {
             None
         } else {
@@ -655,6 +658,17 @@ mod tests {
         let reply = repository(&fallback).chat(&chat()).unwrap();
 
         assert_eq!(reply.thinking, "Another thought.");
+        let mut empty = mockito::Server::new();
+        let _completion = empty
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"Three games.","reasoning_content":"","reasoning":"Fallback thought."},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":120}}"#,
+            )
+            .create();
+
+        let reply = repository(&empty).chat(&chat()).unwrap();
+
+        assert_eq!(reply.thinking, "Fallback thought.");
     }
 
     #[test]
