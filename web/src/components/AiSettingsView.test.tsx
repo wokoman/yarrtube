@@ -230,7 +230,29 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     expect(patchBodies(fetchMock)).toEqual([{ openai_categorization_effort: 'high' }])
   })
 
-    it('hides the provider choice without an Anthropic key', async () => {
+  it("says the URL isn't set when OpenAI-compatible is saved without one", async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({
+        ai_provider: 'openai',
+        openai_available: false,
+      }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const section = within(await screen.findByRole('group', { name: 'Provider' }))
+    expect(
+      section.getByText(
+        'The OpenAI-compatible server needs a URL. Set YARRTUBE_OPENAI_API_URL and restart yarrtube.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(section.getByRole('radiogroup', { name: 'Provider' }))
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('value')),
+    ).toEqual(['ollama'])
+  })
+
+  it('hides the provider choice without an Anthropic key', async () => {
     mockApi({ 'GET /api/preferences': aPreferences({ anthropic_available: false }) })
     renderWithProviders(<AiSettingsView />)
 
