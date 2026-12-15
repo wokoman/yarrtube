@@ -223,6 +223,64 @@ fn it_should_skip_a_video_without_subtitles_that_has_no_description_or_tags() {
 }
 
 #[test]
+fn it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_on() {
+    let db = TestDatabase::new();
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = summarized_video();
+    seed_metadata(&db, &video);
+    seed(&db, &video, &[&prompted_category("Sicilian")]);
+    SqlitePreferencesRepository::new(db.database())
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        llm.chats(),
+        vec![LlmChat {
+            model: "qwen3:4b".to_string(),
+            system: CategorizationPrompt::shipped().as_str().to_string(),
+            user: "Title: Crushing the Sicilian\n\
+                       Channel: Some Channel\n\
+                       Duration: 30 minutes\n\
+                       Chapters:\n\
+                       (none)\n\
+                       Summary: Three online games in the Najdorf Sicilian.\n\
+                       \n\
+                       Categories:\n\
+                       \n\
+                       ### Sicilian\n\
+                       The video is about Sicilian.\n\
+                       \n\
+                       Answer in JSON with one entry per category, keyed by its name: \"reason\", one sentence on what the video covers and how it fits that category, then \"belongs\", true or false."
+                .to_string(),
+            context_length: 4096,
+            temperature: 0.0,
+            thinking: true,
+            effort: Effort::default(),
+            max_output_tokens: 3072,
+            timeout: MIN_CHAT_TIMEOUT,
+            format: Some(serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "Sicilian": {
+                        "type": "object",
+                        "properties": {
+                            "reason": {"type": "string"},
+                            "belongs": {"type": "boolean"},
+                        },
+                        "required": ["reason", "belongs"],
+                    },
+                },
+                "required": ["Sicilian"],
+            })),
+        }]
+    );
+}
+
+#[test]
 fn it_should_store_a_yes_verdict_and_add_the_category_to_the_video() {
     let db = TestDatabase::new();
     let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());

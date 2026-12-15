@@ -15,7 +15,7 @@
 - [x] 2.3 `it_should_keep_failed_verdicts_when_categorization_without_summary_changes`: a `failed` verdict with a Failed categorization is kept and stays Failed when the opt-in is turned on.
 - [x] 2.4 `it_should_categorize_a_video_without_subtitles_from_its_details`: subtitles `Unavailable`, no summary, opt-in on, metadata with plot, genre and tags; one call whose user message holds `Description:`, `Genre:`, `YouTube tags:` and the no-summary note and no `Summary:`; verdict stored, categorization Done.
 - [x] 2.5 `it_should_skip_a_video_without_subtitles_that_has_no_description_or_tags`: subtitles `Unavailable`, no summary, opt-in on, no stored metadata (and again with only a genre); the model is not asked, no verdict is stored and the categorization is unchanged.
-- [ ] 2.6 `it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_on`: Done summary and opt-in on; the user message holds `Summary:` and no `Description:`, `Genre:` or `YouTube tags:`.
+- [x] 2.6 `it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_on`: Done summary and opt-in on; the user message holds `Summary:` and no `Description:`, `Genre:` or `YouTube tags:`.
 - [ ] 2.7 `it_should_skip_a_video_without_subtitles_when_the_opt_in_is_off`: subtitles `Unavailable`, opt-in off; the model is not asked, no verdict, categorization unchanged.
 - [ ] 2.8 `it_should_skip_a_video_whose_subtitles_are_still_pending`: subtitles `Pending` or `Retrying`, opt-in on; the model is not asked and no verdict is stored.
 - [ ] 2.9 `it_should_categorize_from_the_details_when_the_subtitle_retries_gave_up`: subtitles `Failed`, opt-in on; asked from the details.
