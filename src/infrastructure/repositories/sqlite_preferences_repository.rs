@@ -651,6 +651,29 @@ mod tests {
     }
 
     #[test]
+    fn it_should_round_trip_the_openai_settings() {
+        let db = TestDatabase::new();
+        let repository = SqlitePreferencesRepository::new(db.database());
+        let preferences = Preferences {
+            ai_enabled: true,
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings {
+                summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+                summaries_effort: Effort::High,
+                categorization_model: Some(CategorizationModel::new("glm-5.3-flash").unwrap()),
+                categorization_effort: Effort::Medium,
+                tagging_model: Some(TaggingModel::new("deepseek-v4.1-flash").unwrap()),
+                tagging_effort: Effort::High,
+            },
+            ..Preferences::default()
+        };
+
+        repository.save(&preferences).unwrap();
+
+        assert_eq!(repository.find().unwrap(), Some(preferences));
+    }
+
+    #[test]
     fn it_should_read_preferences_without_provider_keys_as_their_defaults() {
         let db = TestDatabase::new();
         db.connection()
