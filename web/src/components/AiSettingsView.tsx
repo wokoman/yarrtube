@@ -414,12 +414,14 @@ function AiSettings({ saved }: { saved: Preferences }) {
                 yarrtube.
               </p>
             )}
-          <EngineChoice
-            engine={form.categorization_engine}
-            disabled={aiOff}
-            showDecisions={saved.openrouter_available}
-            onChange={(value) => set('categorization_engine', value)}
-          />
+          {categorizationOn && (
+            <EngineChoice
+              engine={form.categorization_engine}
+              disabled={aiOff}
+              showDecisions={saved.openrouter_available}
+              onChange={(value) => set('categorization_engine', value)}
+            />
+          )}
           {!onDecisions && (
             <ModelField
               id="categorization-model"
@@ -431,12 +433,12 @@ function AiSettings({ saved }: { saved: Preferences }) {
               onChange={(value) => set(categorizationModelKey, value)}
             />
           )}
-          {onDecisions && (
+          {onDecisions && categorizationOn && (
             <>
               <DecisionModelField
                 server={openrouter}
                 value={form.openrouter_categorization_model}
-                disabled={aiOff || !categorizationOn}
+                disabled={aiOff}
                 onChange={(value) => set('openrouter_categorization_model', value)}
               />
               <Field id="openrouter-categorization-threshold" label="Threshold">
@@ -447,7 +449,7 @@ function AiSettings({ saved }: { saved: Preferences }) {
                   max={1}
                   step={0.05}
                   value={form.openrouter_categorization_threshold}
-                  disabled={aiOff || !categorizationOn}
+                  disabled={aiOff}
                   onChange={(event) =>
                     set('openrouter_categorization_threshold', event.target.value)
                   }

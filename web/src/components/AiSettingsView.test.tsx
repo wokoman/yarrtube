@@ -1041,6 +1041,20 @@ describe('AiSettingsView', () => {
     expect(within(guide).queryByRole('heading')).not.toBeInTheDocument()
     expect(guide).not.toHaveTextContent('## ')
   })
+  it('it hides the engine choice and decision settings while categorization is off', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ categorization_enabled: false }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const card = within(await screen.findByRole('group', { name: 'Categorization' }))
+    expect(card.queryByRole('radiogroup', { name: 'Categorization engine' })).not.toBeInTheDocument()
+    expect(card.queryByRole('combobox', { name: 'Categorization model' })).not.toBeInTheDocument()
+    expect(card.queryByRole('spinbutton', { name: 'Threshold' })).not.toBeInTheDocument()
+  })
+
   it('it hides the decision engine option without an OpenRouter key', async () => {
     mockApi({
       'GET /api/preferences': onDecisions({
