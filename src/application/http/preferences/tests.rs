@@ -1342,6 +1342,35 @@ async fn it_should_read_the_anthropic_defaults_and_availability() {
 }
 
 #[tokio::test]
+async fn it_should_read_the_openai_defaults_and_availability() {
+    let db = TestDatabase::new();
+    let preferences_searcher = PreferencesSearcher::new(
+        Arc::new(SqlitePreferencesRepository::new(db.database())),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        ProviderAvailability {
+            anthropic: false,
+            openai: true,
+        },
+    );
+
+    let response = get(preferences_searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            openai_available: true,
+            openai_summaries_model: None,
+            openai_summaries_effort: "low".to_string(),
+            openai_categorization_model: None,
+            openai_categorization_effort: "low".to_string(),
+            openai_tagging_model: None,
+            openai_tagging_effort: "low".to_string(),
+            ..all_on_response()
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_save_the_anthropic_provider_and_settings() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
