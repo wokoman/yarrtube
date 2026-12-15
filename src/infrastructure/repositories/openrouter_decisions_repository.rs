@@ -671,4 +671,21 @@ mod tests {
         assert!(error.is::<DecisionCallRejected>(), "dropped: {error:#}");
     }
 
+    #[test]
+    fn it_should_report_an_answer_that_isnt_the_decisions_api_as_rejected() {
+        for body in ["not json", r#"{"usage": {"input_tokens": 1}}"#] {
+            let mut server = mockito::Server::new();
+            let _decisions = server
+                .mock("POST", "/decisions")
+                .with_body(body)
+                .create();
+
+            let error = repository(&server)
+                .decide(&request(vec![question("tech", None)]))
+                .unwrap_err();
+
+            assert!(error.is::<DecisionCallRejected>(), "{body}: {error:#}");
+        }
+    }
+
 }
