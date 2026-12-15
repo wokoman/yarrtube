@@ -51,7 +51,7 @@ impl Subtitles {
     /// Settled without a file: Unavailable (YouTube has none) or Failed
     /// (the retries gave up). Pending and Retrying may still deliver.
     pub fn wont_be_fetched(&self) -> bool {
-        false
+        self.state.status == StepStatus::Unavailable
     }
 
     /// Whether the subtitles are still to be obtained: Pending or Retrying.

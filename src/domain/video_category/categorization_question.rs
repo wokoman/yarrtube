@@ -5,6 +5,7 @@ use crate::domain::preferences::ContextLength;
 use crate::domain::video::{Video, VideoChapter};
 use crate::domain::video_metadata::VideoMetadata;
 use crate::domain::video_summary::SummaryText;
+use crate::domain::video_tags::tagging_question::{DESCRIPTION_CHARS, YOUTUBE_TAGS};
 use std::time::Duration;
 
 /// Room for one category's thinking and answer: about the 12,288 measured for 9
@@ -37,15 +38,23 @@ pub struct VideoDetails {
 }
 
 impl VideoDetails {
+    /// The metadata's description, genre and YouTube tags, cut as tagging
+    /// cuts them.
     pub fn of(metadata: Option<&VideoMetadata>) -> Self {
-        let _ = metadata;
-        Self::default()
+        let Some(metadata) = metadata else {
+            return Self::default();
+        };
+        Self {
+            description: metadata.plot.chars().take(DESCRIPTION_CHARS).collect(),
+            genre: metadata.genre.clone().unwrap_or_default(),
+            tags: metadata.tags.iter().take(YOUTUBE_TAGS).cloned().collect(),
+        }
     }
 
     /// No description and no YouTube tags: nothing to judge from. Genre
     /// alone doesn't count.
     pub fn is_empty(&self) -> bool {
-        true
+        false
     }
 }
 
@@ -80,11 +89,19 @@ impl CategorizationQuestion {
 
     /// The video's details, every category and what to answer.
     pub fn user_message(&self) -> String {
-        let CategorizationSubject::Summary(summary) = &self.subject else {
-            return String::new();
+        let subject = match &self.subject {
+            CategorizationSubject::Summary(summary) => format!("Summary: {}\n", summary.as_str()),
+            CategorizationSubject::Details(details) => format!(
+                "Description: {}\nGenre: {}\nYouTube tags: {}\n\
+                 No summary: this video has no subtitles, so there is no summary. Answer \
+                 \"belongs\" false when these details aren't enough to tell.\n",
+                details.description,
+                details.genre,
+                Self::listed(&details.tags),
+            ),
         };
         format!(
-            "Title: {}\nChannel: {}\nDuration: {} minutes\nChapters:\n{}\nSummary: {}\n\n\
+            "Title: {}\nChannel: {}\nDuration: {} minutes\nChapters:\n{}\n{subject}\n\
              Categories:\n\n{}\n\n\
              Answer in JSON with one entry per category, keyed by its name: \"reason\", one \
              sentence on what the video covers and how it fits that category, then \"belongs\", \
@@ -93,7 +110,6 @@ impl CategorizationQuestion {
             self.source_name,
             self.minutes,
             self.chapter_list(),
-            summary.as_str(),
             self.category_list(),
         )
     }
@@ -184,6 +200,14 @@ impl CategorizationQuestion {
             })
             .collect::<Vec<_>>()
             .join("\n\n")
+    }
+
+    /// `items` separated by commas, or `(none)`.
+    fn listed(items: &[String]) -> String {
+        match items.is_empty() {
+            true => "(none)".to_string(),
+            false => items.join(", "),
+        }
     }
 
     /// One chapter per line, or `(none)`.
