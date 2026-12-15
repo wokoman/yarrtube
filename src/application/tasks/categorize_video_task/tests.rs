@@ -2510,6 +2510,79 @@ fn it_should_wait_when_anthropic_is_unavailable_for_categorization() {
 }
 
 #[test]
+fn it_should_wait_when_openai_is_unavailable_for_categorization() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        categorization: StepState {
+            status: StepStatus::Retrying,
+            attempts: RetryAttempts {
+                failed: 3,
+                last_failed_at: Some(fixed_timestamp()),
+            },
+        },
+        ..summarized_video()
+    };
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    SqlitePreferencesRepository::new(db.database())
+        .save(&openai_categorization_on())
+        .unwrap();
+    let llm = Arc::new(FakeLlmServerRepository::unreachable());
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "the LLM provider is unavailable: connection refused".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
+fn it_should_wait_when_no_openai_categorization_model_is_saved() {
+    let db = TestDatabase::new();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    let preferences = openai_categorization_on();
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            openai: OpenAiSettings {
+                categorization_model: None,
+                ..preferences.openai.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let llm = openai_replying(vec![]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "no OpenAI-compatible categorization model is saved".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
 fn it_should_wait_when_the_anthropic_categorization_model_isnt_listed() {
     let db = TestDatabase::new();
     let video_repository = SqliteVideoRepository::new(db.database());

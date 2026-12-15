@@ -279,6 +279,13 @@ impl VideoCategorizer {
         if pending.is_empty() {
             return Err(Skip::NothingPending);
         }
+        if preferences.ai_provider == AiProvider::OpenAi
+            && preferences.openai.categorization_model.is_none()
+        {
+            return Err(Skip::Unavailable(anyhow!(
+                "no OpenAI-compatible categorization model is saved"
+            )));
+        }
         let job = CategorizationJob {
             call: self.unchecked_call(&preferences)?,
             preferences,

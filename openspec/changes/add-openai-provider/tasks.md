@@ -36,7 +36,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.19 `it_should_wait_when_openai_is_unavailable_during_a_call`
 - [x] 2.20 `it_should_categorize_with_the_openai_model_effort_and_schema`: 12285 max output for 9 categories.
 - [x] 2.21 `it_should_fall_back_per_category_without_dropping_thinking_on_openai`
-- [ ] 2.22 `it_should_wait_when_openai_is_unavailable_for_categorization`
+- [x] 2.22 `it_should_wait_when_openai_is_unavailable_for_categorization`
 - [ ] 2.23 `it_should_tag_with_the_openai_model_and_effort`
 - [ ] 2.24 `it_should_wait_when_no_openai_tagging_model_is_saved`
 - [ ] 2.25 Web: `it offers OpenAI-compatible only when a URL is set`
