@@ -293,6 +293,26 @@ mod tests {
         assert_eq!(chatted.map(|_| ()), unavailable);
     }
 
+    #[test]
+    fn it_should_report_openai_without_a_url_as_unreachable() {
+        let repository =
+            RoutingLlmServerRepository::new(OllamaLlmServerRepository::new(), None, None);
+
+        let checked = repository
+            .find(&LlmConnection::OpenAi)
+            .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}")));
+        let chatted = repository
+            .chat(&LlmConnection::OpenAi, &chat())
+            .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}")));
+
+        let unavailable = Err((
+            true,
+            "the LLM provider is unavailable: YARRTUBE_OPENAI_API_URL isn't set".to_string(),
+        ));
+        assert_eq!(checked.map(|_| ()), unavailable);
+        assert_eq!(chatted.map(|_| ()), unavailable);
+    }
+
     fn chat() -> LlmChat {
         LlmChat {
             model: "claude-haiku-5-5".to_string(),

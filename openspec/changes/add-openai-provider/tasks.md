@@ -74,7 +74,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 `RoutingLlmServerRepository`:
 
 - [x] 3.21 `it_should_route_an_openai_connection_to_openai`
-- [ ] 3.22 `it_should_report_openai_without_a_url_as_unreachable`
+- [x] 3.22 `it_should_report_openai_without_a_url_as_unreachable`
 
 `SqlitePreferencesRepository`:
 
