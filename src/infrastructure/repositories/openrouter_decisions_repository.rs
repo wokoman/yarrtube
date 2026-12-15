@@ -613,4 +613,20 @@ mod tests {
         assert!(error.is::<DecisionCallRejected>(), "{error:#}");
     }
 
+    #[test]
+    fn it_should_report_another_bad_request_as_rejected() {
+        let mut server = mockito::Server::new();
+        let _decisions = server
+            .mock("POST", "/decisions")
+            .with_status(400)
+            .with_body(error_body("instructions must not be empty"))
+            .create();
+
+        let error = repository(&server)
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
+
+        assert!(error.is::<DecisionCallRejected>(), "{error:#}");
+    }
+
 }
