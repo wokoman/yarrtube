@@ -737,6 +737,25 @@ mod tests {
     }
 
     #[test]
+    fn it_should_read_preferences_without_engine_or_openrouter_keys_as_their_defaults() {
+        let db = TestDatabase::new();
+        db.connection()
+            .execute(
+                "INSERT INTO preferences (id, data) VALUES (1, '{\"ai_enabled\": false}')",
+                [],
+            )
+            .unwrap();
+        let repository = SqlitePreferencesRepository::new(db.database());
+
+        let preferences = repository.find().unwrap().unwrap();
+
+        assert_eq!(preferences.categorization_engine, CategorizationEngine::Chat);
+        assert_eq!(preferences.openrouter.categorization_model, None);
+        assert_eq!(preferences.openrouter.categorization_threshold.value(), 0.55);
+        assert_eq!(preferences, Preferences::default());
+    }
+
+    #[test]
     fn it_should_read_tagging_defaults_from_preferences_saved_before_tagging() {
         let db = TestDatabase::new();
         db.database()
