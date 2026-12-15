@@ -281,6 +281,36 @@ fn it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_
 }
 
 #[test]
+fn it_should_skip_a_video_without_subtitles_when_the_opt_in_is_off() {
+    let db = TestDatabase::new();
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = uncaptioned_video();
+    seed_metadata(&db, &video);
+    seed_without_summary(&db, &video, &[&prompted_category("Sicilian")]);
+    SqlitePreferencesRepository::new(db.database())
+        .save(&categorization_on())
+        .unwrap();
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        SqliteVideoCategoryVerdictRepository::new(db.database())
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        SqliteVideoRepository::new(db.database())
+            .find(&video.id)
+            .unwrap(),
+        Some(video)
+    );
+}
+
+#[test]
 fn it_should_store_a_yes_verdict_and_add_the_category_to_the_video() {
     let db = TestDatabase::new();
     let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
