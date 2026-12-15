@@ -8,10 +8,12 @@ use crate::domain::llm_server::{
     Effort, LlmChat, LlmConnection, LlmModel, LlmReply, LlmServer, MIN_CHAT_TIMEOUT, OllamaUrl,
 };
 use crate::domain::playlist::PlaylistPath;
+use crate::domain::decision_engine::{DecisionAnswer, DecisionModel, DecisionReply};
 use crate::domain::preferences::SummaryModel;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationModel, CategorizationPrompt,
-    CategorizationSettings, ContextLength, Preferences, SummarySettings, Temperature,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel,
+    CategorizationPrompt, CategorizationSettings, ContextLength, OpenRouterSettings, Preferences,
+    SummarySettings, Temperature,
 };
 use crate::domain::services::{CategorizationResetter, VideoCategoryAssigner, VideoOwnerFinder};
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -23,7 +25,9 @@ use crate::domain::video_category::{
     Verdict, VerdictAuthor, VideoCategories, VideoCategoriesChanged, VideoCategoryVerdict,
 };
 use crate::domain::video_summary::{SummaryText, VideoSummary};
-use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
+use crate::infrastructure::repositories::decision_repository::{
+    FakeDecisionRepository, rejected_error, unavailable_error,
+};
 use crate::infrastructure::repositories::llm_server_repository::{
     FakeLlmServerRepository, unreachable_error,
 };
@@ -2520,6 +2524,184 @@ fn summary_lines(lines: &[String]) -> Vec<String> {
         .filter(|line| line.starts_with("INFO categorized video "))
         .cloned()
         .collect()
+}
+
+#[test]
+fn it_should_categorize_with_the_decision_model() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let (sicilian, tech, food) = (
+        prompted_category("Sicilian"),
+        prompted_category("Tech"),
+        prompted_category("Food"),
+    );
+    seed(&db, &video, &[&sicilian, &tech, &food]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[
+                ("food", Some(0.55)),
+                ("sicilian", Some(0.54)),
+                ("tech", Some(0.9945)),
+            ]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    let requests = decision.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].model, "nace-ai/drex-max-v2");
+    assert_eq!(requests[0].state.title, "Crushing the Sicilian");
+    assert_eq!(requests[0].state.channel, "Some Channel");
+    assert_eq!(requests[0].state.minutes, 30);
+    assert_eq!(requests[0].state.summary, SUMMARY);
+    assert_eq!(
+        requests[0]
+            .questions
+            .iter()
+            .map(|question| question.key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["food", "sicilian", "tech"]
+    );
+    assert_eq!(decision.find_calls(), 1);
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        by_category([
+            decision_verdict(&video, &food, Verdict::Yes, 0.55),
+            decision_verdict(&video, &sicilian, Verdict::No, 0.54),
+            decision_verdict(&video, &tech, Verdict::Yes, 0.9945),
+        ])
+    );
+}
+
+/// The task over `db`, asking `decision` (and chat `llm`, which should not be called).
+fn decision_categorize_video_task(
+    db: &TestDatabase,
+    llm: Arc<FakeLlmServerRepository>,
+    decision: Arc<FakeDecisionRepository>,
+) -> CategorizeVideoTask {
+    CategorizeVideoTask::new(
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(VideoCategorizer::new(
+            Arc::new(SqlitePreferencesRepository::new(db.database())),
+            Arc::new(VideoOwnerFinder::new(
+                Arc::new(SqliteChannelVideoRepository::new(db.database())),
+                Arc::new(SqlitePlaylistVideoRepository::new(db.database())),
+                Arc::new(SqliteChannelRepository::new(db.database())),
+                Arc::new(SqlitePlaylistRepository::new(db.database())),
+                "/videos",
+            )),
+            Arc::new(SqliteCategoryRepository::new(db.database())),
+            Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+            Arc::new(SqliteVideoSummaryRepository::new(db.database())),
+            llm,
+            VideoCategoryAssigner::new(
+                Arc::new(SqliteVideoRepository::new(db.database())),
+                Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+                Arc::new(SqliteVideoCategoriesRepository::new(db.database())),
+                Arc::new(SqliteCategoryRepository::new(db.database())),
+                Arc::new(SqliteChannelVideoRepository::new(db.database())),
+                Arc::new(SqlitePlaylistVideoRepository::new(db.database())),
+                Arc::new(SqliteEventPublisher::new(
+                    db.database(),
+                    Arc::new(FixedClock(fixed_timestamp())),
+                )),
+                Arc::new(CategoryLock::default()),
+            ),
+            Arc::new(FixedClock(later())),
+            Arc::new(SqliteVideoRepository::new(db.database())),
+            categorization_resetter(db),
+            decision,
+        )),
+    )
+}
+
+fn decision_model(name: &str) -> DecisionModel {
+    DecisionModel {
+        name: name.to_string(),
+        display_name: "Drex Max v2".to_string(),
+        context_window: Some(128_000),
+    }
+}
+
+fn decision_reply(entries: &[(&str, Option<f64>)]) -> anyhow::Result<DecisionReply> {
+    Ok(DecisionReply {
+        answers: entries
+            .iter()
+            .map(|(key, probability)| DecisionAnswer {
+                key: (*key).to_string(),
+                probability: *probability,
+            })
+            .collect(),
+        input_tokens: 120,
+        output_tokens: 30,
+        cost_usd: Some(0.001),
+    })
+}
+
+fn decisions_preferences(model: Option<&str>) -> Preferences {
+    Preferences {
+        categorization_engine: CategorizationEngine::Decisions,
+        openrouter: OpenRouterSettings {
+            categorization_model: model.map(|model| CategorizationModel::new(model).unwrap()),
+            ..OpenRouterSettings::default()
+        },
+        ..categorization_on()
+    }
+}
+
+fn save_decisions_preferences(db: &TestDatabase, model: Option<&str>) {
+    SqlitePreferencesRepository::new(db.database())
+        .save(&decisions_preferences(model))
+        .unwrap();
+}
+
+fn category_with_prompt(name: &str, prompt: &str) -> Category {
+    Category::create(
+        CategoryName::new(name).unwrap(),
+        CategoryColor::new(CategoryColor::PALETTE[0]).unwrap(),
+        fixed_timestamp(),
+    )
+    .with_ai_prompt(Some(CategoryPrompt::new(prompt).unwrap().unwrap()))
+}
+
+fn decision_verdict(
+    video: &Video,
+    category: &Category,
+    verdict: Verdict,
+    probability: f64,
+) -> VideoCategoryVerdict {
+    VideoCategoryVerdict {
+        video_id: video.id.clone(),
+        category_id: category.id.clone(),
+        verdict,
+        decided_by: VerdictAuthor::Ai,
+        model: Some("nace-ai/drex-max-v2".to_string()),
+        reason: None,
+        probability: Some(probability),
+        decided_at: later(),
+    }
+}
+
+fn decision_failed_verdict(video: &Video, category: &Category) -> VideoCategoryVerdict {
+    VideoCategoryVerdict {
+        video_id: video.id.clone(),
+        category_id: category.id.clone(),
+        verdict: Verdict::Failed,
+        decided_by: VerdictAuthor::Ai,
+        model: Some("nace-ai/drex-max-v2".to_string()),
+        reason: None,
+        probability: None,
+        decided_at: later(),
+    }
 }
 
 /// The task over `db`, asking `llm`.
