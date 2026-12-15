@@ -535,6 +535,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_round_trip_the_probability_and_keep_the_reason_null() {
+        let db = TestDatabase::new();
+        let repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+        let decision = decision_verdict("rec1", "chess", Verdict::Yes, 0.97);
+        let chat = ai_verdict("rec2", "chess", Verdict::No);
+        repository.save(&decision).unwrap();
+        repository.save(&chat).unwrap();
+
+        let found = repository.find_many(&[video_id("rec1"), video_id("rec2")]);
+
+        assert_eq!(
+            found.map_err(|e| e.to_string()),
+            Ok(vec![decision, chat])
+        );
+    }
+
     fn ai_verdict(video: &str, category: &str, verdict: Verdict) -> VideoCategoryVerdict {
         VideoCategoryVerdict {
             video_id: video_id(video),
@@ -553,6 +570,20 @@ mod tests {
             decided_by: VerdictAuthor::User,
             model: None,
             reason: None,
+            ..ai_verdict(video, category, verdict)
+        }
+    }
+
+    fn decision_verdict(
+        video: &str,
+        category: &str,
+        verdict: Verdict,
+        probability: f64,
+    ) -> VideoCategoryVerdict {
+        VideoCategoryVerdict {
+            model: Some("nace-ai/drex-max-v2".to_string()),
+            reason: None,
+            probability: Some(probability),
             ..ai_verdict(video, category, verdict)
         }
     }
