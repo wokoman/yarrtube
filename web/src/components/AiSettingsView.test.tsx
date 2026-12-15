@@ -10,6 +10,7 @@ import {
   aVideo,
   anAnthropicServer,
   anOllamaServer,
+  anOpenAiServer,
   mockApi,
   renderWithProviders,
 } from '@/test/helpers'
@@ -125,6 +126,46 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
       'Any server with an OpenAI-compatible API: OpenRouter, vLLM, LM Studio, LiteLLM.',
     )
     expect(screen.queryByRole('radio', { name: 'Anthropic' })).not.toBeInTheDocument()
+  })
+
+  it('saves ai_provider and the picked models when switching to OpenAI-compatible', async () => {
+    const saved = aiOn()
+    const fetchMock = mockApi({
+      'GET /api/preferences': { ...saved, openai_available: true },
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openai': anOpenAiServer(),
+      'PATCH /api/preferences': {
+        ...saved,
+        ai_provider: 'openai',
+        openai_summaries_model: 'deepseek-v4.1-flash',
+        openai_tagging_model: 'glm-5.3-flash',
+      },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'OpenAI-compatible' }))
+    expect(screen.queryByRole('textbox', { name: 'Ollama URL' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Test connection' }))
+    await screen.findByText('Connected to the OpenAI-compatible server, 2 models')
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Model' }),
+      'deepseek-v4.1-flash',
+    )
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Tagging model' }),
+      'glm-5.3-flash',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([
+      {
+        ai_provider: 'openai',
+        openai_summaries_model: 'deepseek-v4.1-flash',
+        openai_tagging_model: 'glm-5.3-flash',
+      },
+    ])
   })
 
     it('hides the provider choice without an Anthropic key', async () => {
