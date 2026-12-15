@@ -42,13 +42,7 @@ impl LlmServerRepository for RoutingLlmServerRepository {
         match connection {
             LlmConnection::Ollama(url) => self.ollama.find(url),
             LlmConnection::Anthropic => self.anthropic()?.find(),
-            LlmConnection::OpenAi => {
-                let _ = self.openai()?;
-                Err(
-                    anyhow::anyhow!("the OpenAI-compatible server isn't wired yet")
-                        .context(LlmServerUnreachable),
-                )
-            }
+            LlmConnection::OpenAi => self.openai()?.find(),
         }
     }
 
@@ -56,13 +50,7 @@ impl LlmServerRepository for RoutingLlmServerRepository {
         match connection {
             LlmConnection::Ollama(url) => self.ollama.chat(url, chat),
             LlmConnection::Anthropic => self.anthropic()?.chat(chat),
-            LlmConnection::OpenAi => {
-                let _ = self.openai()?;
-                Err(
-                    anyhow::anyhow!("the OpenAI-compatible server isn't wired yet")
-                        .context(LlmServerUnreachable),
-                )
-            }
+            LlmConnection::OpenAi => self.openai()?.chat(chat),
         }
     }
 }
@@ -205,6 +193,9 @@ mod tests {
     use crate::infrastructure::repositories::anthropic_llm_server_repository::{
         AnthropicApiKey, AnthropicConfig,
     };
+    use crate::infrastructure::repositories::openai_llm_server_repository::{
+        OpenAiApiKey, OpenAiConfig,
+    };
 
     #[test]
     fn it_should_route_an_ollama_connection_to_ollama() {
@@ -253,6 +244,33 @@ mod tests {
             Ok("Three games.".to_string())
         );
         messages.assert();
+    }
+
+    #[test]
+    fn it_should_route_an_openai_connection_to_openai() {
+        let mut openai = mockito::Server::new();
+        let completion = openai
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"Three games."},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":3}}"#,
+            )
+            .create();
+        let repository = RoutingLlmServerRepository::new(
+            OllamaLlmServerRepository::new(),
+            None,
+            Some(OpenAiLlmServerRepository::new(OpenAiConfig {
+                api_url: format!("{}/v1", openai.url()),
+                api_key: Some(OpenAiApiKey::new("sk-test".to_string())),
+            })),
+        );
+
+        let reply = repository.chat(&LlmConnection::OpenAi, &chat());
+
+        assert_eq!(
+            reply.map(|reply| reply.content).map_err(|e| e.to_string()),
+            Ok("Three games.".to_string())
+        );
+        completion.assert();
     }
 
     #[test]
