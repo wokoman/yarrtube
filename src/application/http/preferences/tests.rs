@@ -1348,8 +1348,8 @@ async fn it_should_read_the_openai_defaults_and_availability() {
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         ProviderAvailability {
-            anthropic: false,
             openai: true,
+            ..ProviderAvailability::default()
         },
     );
 
@@ -1450,8 +1450,8 @@ async fn it_should_accept_ai_on_openai_when_disabled_features_have_no_model() {
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
         ProviderAvailability {
-            anthropic: false,
             openai: true,
+            ..ProviderAvailability::default()
         },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1578,8 +1578,8 @@ async fn it_should_reject_ai_on_openai_without_a_model_for_an_enabled_feature() 
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
         ProviderAvailability {
-            anthropic: false,
             openai: true,
+            ..ProviderAvailability::default()
         },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1646,8 +1646,8 @@ async fn it_should_save_the_openai_provider_and_settings() {
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
         ProviderAvailability {
-            anthropic: false,
             openai: true,
+            ..ProviderAvailability::default()
         },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),

@@ -147,6 +147,7 @@ impl From<ResolvedPreferences> for PreferencesResponse {
         let summaries = &preferences.summaries;
         let categorization = &preferences.categorization;
         let anthropic = &preferences.anthropic;
+        let openai = &preferences.openai;
         Self {
             categories_enabled: preferences.categories_enabled,
             home_show_continue_watching: preferences.home_show_continue_watching,
@@ -175,28 +176,21 @@ impl From<ResolvedPreferences> for PreferencesResponse {
             ai_provider: preferences.ai_provider.as_str().to_string(),
             anthropic_available: resolved.available.anthropic,
             openai_available: resolved.available.openai,
-            openai_summaries_model: preferences
-                .openai
+            openai_summaries_model: openai
                 .summaries_model
                 .as_ref()
                 .map(|model| model.as_str().to_string()),
-            openai_summaries_effort: preferences.openai.summaries_effort.as_str().to_string(),
-            openai_categorization_model: preferences
-                .openai
+            openai_summaries_effort: openai.summaries_effort.as_str().to_string(),
+            openai_categorization_model: openai
                 .categorization_model
                 .as_ref()
                 .map(|model| model.as_str().to_string()),
-            openai_categorization_effort: preferences
-                .openai
-                .categorization_effort
-                .as_str()
-                .to_string(),
-            openai_tagging_model: preferences
-                .openai
+            openai_categorization_effort: openai.categorization_effort.as_str().to_string(),
+            openai_tagging_model: openai
                 .tagging_model
                 .as_ref()
                 .map(|model| model.as_str().to_string()),
-            openai_tagging_effort: preferences.openai.tagging_effort.as_str().to_string(),
+            openai_tagging_effort: openai.tagging_effort.as_str().to_string(),
             anthropic_summaries_model: anthropic.summaries_model.as_str().to_string(),
             anthropic_summaries_effort: anthropic.summaries_effort.as_str().to_string(),
             anthropic_categorization_model: anthropic.categorization_model.as_str().to_string(),

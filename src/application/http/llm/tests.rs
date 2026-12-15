@@ -208,8 +208,8 @@ async fn it_should_list_openai_models_sorted_by_name() {
     let llm_server_searcher = LlmServerSearcher::new(
         repository,
         ProviderAvailability {
-            anthropic: false,
             openai: true,
+            ..ProviderAvailability::default()
         },
     );
 
@@ -258,8 +258,8 @@ async fn it_should_answer_502_when_openai_cant_be_reached() {
     let llm_server_searcher = LlmServerSearcher::new(
         Arc::new(FakeLlmServerRepository::failing()),
         ProviderAvailability {
-            anthropic: false,
             openai: true,
+            ..ProviderAvailability::default()
         },
     );
 
