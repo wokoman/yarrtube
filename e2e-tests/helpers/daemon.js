@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { STUB_API_KEY, startAnthropicStub } from '../anthropic-stub.js'
 import { startOllamaStub } from '../ollama-stub.js'
+import { STUB_API_KEY as OPENROUTER_STUB_API_KEY, startOpenRouterStub } from '../openrouter-stub.js'
 import { startPlexStub } from '../plex-stub.js'
 
 const E2E_DIR = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -20,7 +21,9 @@ const run = promisify(execFile)
  * free port, pointed at the shared fake YouTube (`youtubeStubPort`) and at a
  * Plex stub of its own. An Ollama stub of its own listens too, at `ollamaUrl`
  * as the container reaches it, for the AI settings to be pointed at, and an
- * Anthropic stub the daemon reaches with a key, so Anthropic is offered. During the upgrade check's phases nothing is started:
+ * Anthropic stub the daemon reaches with a key, so Anthropic is offered, and
+ * an OpenRouter stub the daemon reaches with a key, so decision models are
+ * offered. During the upgrade check's phases nothing is started:
  * those run against the container `scripts/run-tests.sh` manages.
  *
  * `stop()` saves the container's log to `test-results/`, removes the
@@ -36,7 +39,7 @@ export async function startDaemon({ runId, workerIndex, image, youtubeStubPort }
       stop: async () => {},
     }
   }
-  const [port, plexPort, ollamaPort, anthropicPort] = await freePorts(4)
+  const [port, plexPort, ollamaPort, anthropicPort, openrouterPort] = await freePorts(5)
   const dir = mkdtempSync(join(tmpdir(), 'yarrtube-e2e-'))
   const videosDir = join(dir, 'videos')
   mkdirSync(videosDir)
@@ -44,6 +47,7 @@ export async function startDaemon({ runId, workerIndex, image, youtubeStubPort }
   const plex = await startPlexStub(plexPort)
   const ollama = await startOllamaStub(ollamaPort)
   const anthropic = await startAnthropicStub(anthropicPort)
+  const openrouter = await startOpenRouterStub(openrouterPort)
   const name = `yarrtube-e2e-${runId}-w${workerIndex}`
   await run('docker', [
     'run', '-d', '--name', name,
@@ -56,13 +60,16 @@ export async function startDaemon({ runId, workerIndex, image, youtubeStubPort }
     '-e', 'YARRTUBE_PLEX_VIDEOS_PATH=/plex/yarrtube',
     '-e', `YARRTUBE_ANTHROPIC_API_KEY=${STUB_API_KEY}`,
     '-e', `YARRTUBE_ANTHROPIC_API_URL=http://host.docker.internal:${anthropicPort}`,
+    '-e', `YARRTUBE_OPENROUTER_API_KEY=${OPENROUTER_STUB_API_KEY}`,
+    '-e', `YARRTUBE_OPENROUTER_API_URL=http://host.docker.internal:${openrouterPort}`,
     ...fakeYoutubeArgs(youtubeStubPort),
     '-v', `${videosDir}:/videos`,
     '-v', `${join(dir, 'config')}:/config`,
     image,
   ])
   const url = `http://localhost:${port}`
-  const stop = () => stopDaemon({ name, image, dir, plex, ollama, anthropic, runId, workerIndex })
+  const stop = () =>
+    stopDaemon({ name, image, dir, plex, ollama, anthropic, openrouter, runId, workerIndex })
   try {
     await waitForStatus(url)
   } catch (error) {
@@ -97,7 +104,7 @@ function fakeYoutubeArgs(youtubeStubPort) {
   ]
 }
 
-async function stopDaemon({ name, image, dir, plex, ollama, anthropic, runId, workerIndex }) {
+async function stopDaemon({ name, image, dir, plex, ollama, anthropic, openrouter, runId, workerIndex }) {
   const { stdout, stderr } = await run('docker', ['logs', name], { maxBuffer: 64 * 1024 * 1024 })
   const log = stdout + stderr
   const logFile = join(E2E_DIR, 'test-results', `container-${runId}-w${workerIndex}.log`)
@@ -114,6 +121,7 @@ async function stopDaemon({ name, image, dir, plex, ollama, anthropic, runId, wo
   await plex.close()
   await ollama.close()
   await anthropic.close()
+  await openrouter.close()
   rmSync(dir, { recursive: true, force: true, maxRetries: 2 })
   if (log.includes('panicked at')) {
     throw new Error(`the daemon ${name} panicked (see ${logFile})`)
