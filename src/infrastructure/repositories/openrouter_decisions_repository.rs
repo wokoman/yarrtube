@@ -235,10 +235,11 @@ impl DecisionRepository for OpenRouterDecisionsRepository {
                 .iter()
                 .map(|question| DecisionAnswer {
                     key: question.key.clone(),
-                    probability: response
-                        .answers
-                        .get(&question.key)
-                        .and_then(DecisionAnswerEntry::probability),
+                    probability: response.answers.get(&question.key).and_then(|value| {
+                        serde_json::from_value::<DecisionAnswerEntry>(value.clone())
+                            .ok()
+                            .and_then(|entry| entry.probability())
+                    }),
                 })
                 .collect(),
             input_tokens: response.usage.input_tokens,
@@ -324,24 +325,27 @@ struct ListedModel {
 
 #[derive(Deserialize)]
 struct DecisionResponse {
-    answers: BTreeMap<String, DecisionAnswerEntry>,
+    /// Decoded entry by entry: one odd answer must not discard the others.
+    answers: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     usage: Usage,
 }
 
 #[derive(Deserialize)]
-struct DecisionAnswerEntry {
-    #[serde(rename = "type")]
-    kind: String,
-    noul: Option<f64>,
+#[serde(tag = "type")]
+enum DecisionAnswerEntry {
+    #[serde(rename = "noul")]
+    Noul { noul: f64 },
+    #[serde(other)]
+    Other,
 }
 
 impl DecisionAnswerEntry {
     fn probability(&self) -> Option<f64> {
-        let probability = (self.kind == "noul")
-            .then_some(self.noul?)
-            .filter(|p| (0.0..=1.0).contains(p))?;
-        Some(probability)
+        match self {
+            Self::Noul { noul } => (0.0..=1.0).contains(noul).then_some(*noul),
+            Self::Other => None,
+        }
     }
 }
 
@@ -594,6 +598,35 @@ mod tests {
                 output_tokens: 30,
                 cost_usd: Some(0.0064),
             }
+        );
+    }
+
+    #[test]
+    fn it_should_keep_the_good_answers_when_one_entry_is_malformed() {
+        let mut server = mockito::Server::new();
+        let _decisions = server
+            .mock("POST", "/decisions")
+            .with_body(answers_body(serde_json::json!({
+                "sicilian": {"type": "noul", "noul": 0.98},
+                "tech": {"type": "noul", "noul": "high"}
+            })))
+            .create();
+        let request = request(vec![question("sicilian", None), question("tech", None)]);
+
+        let reply = repository(&server).decide(&request).unwrap();
+
+        assert_eq!(
+            reply.answers,
+            vec![
+                DecisionAnswer {
+                    key: "sicilian".to_string(),
+                    probability: Some(0.98)
+                },
+                DecisionAnswer {
+                    key: "tech".to_string(),
+                    probability: None
+                },
+            ]
         );
     }
 
