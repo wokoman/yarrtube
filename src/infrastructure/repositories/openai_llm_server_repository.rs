@@ -761,6 +761,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_a_connect_error_as_unreachable() {
+        // Port 0 can't be connected to, so the connection is always refused.
+        let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: "http://127.0.0.1:0/v1".to_string(),
+            api_key: Some(OpenAiApiKey::new("sk-test".to_string())),
+        });
+
+        let result = repository.chat(&chat());
+
+        assert_eq!(
+            result.map_err(|e| e.is::<LlmServerUnreachable>()),
+            Err(true)
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
