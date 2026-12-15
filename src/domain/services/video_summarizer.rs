@@ -31,6 +31,7 @@ use std::time::Instant;
 use tracing::{error, info, warn};
 
 const ANTHROPIC_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
+const OPENAI_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
 
 /// What every call of one generation shares.
 struct SummaryJob {
@@ -82,11 +83,13 @@ impl SummaryCall {
 
     /// The saved OpenAI-compatible settings, for the model as the server
     /// `listed` it.
-    fn openai(model: &SummaryModel, settings: &OpenAiSettings, _listed: &LlmModel) -> Self {
+    /// The saved OpenAI-compatible settings, for the model as the server
+    /// `listed` it.
+    fn openai(model: &SummaryModel, settings: &OpenAiSettings, listed: &LlmModel) -> Self {
         Self {
             model: model.clone(),
-            context_length: ContextLength::default(),
-            max_output_tokens: 0,
+            context_length: ContextLength::of_window(listed.context_window),
+            max_output_tokens: OPENAI_SUMMARY_MAX_OUTPUT_TOKENS,
             temperature: 0.0,
             thinking: false,
             effort: settings.summaries_effort,

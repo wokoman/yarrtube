@@ -8,8 +8,8 @@ use crate::domain::llm_server::{
 };
 use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, ContextLength, Preferences, SummaryModel, SummaryPrompt,
-    SummarySettings, Temperature,
+    AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
+    SummaryPrompt, SummarySettings, Temperature,
 };
 use crate::domain::services::VideoOwnerFinder;
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -2790,6 +2790,43 @@ fn it_should_summarize_with_the_anthropic_model_and_effort() {
 }
 
 #[test]
+fn it_should_summarize_with_the_openai_model_and_effort() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let summary_repository = Arc::new(SqliteVideoSummaryRepository::new(db.database()));
+    let llm = Arc::new(
+        FakeLlmServerRepository::new(openai_server()).with_replies(vec![reply("Three games.")]),
+    );
+    let video = subtitled_video();
+    video_repository.insert(&video).unwrap();
+    preferences_repository.save(&openai_summaries_on()).unwrap();
+    seed_channel(&db, &video, true);
+    seed_transcript(&db, &video, "es");
+    let task = summarize_video_task(
+        &db,
+        video_repository.clone(),
+        preferences_repository,
+        summary_repository.clone(),
+        llm.clone(),
+        files_with(SHORT_SRT),
+    );
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        summary_repository.find(&video.id).unwrap(),
+        Some(VideoSummary {
+            model: "deepseek-v4.1-flash".to_string(),
+            ..stored_summary(&video, "Three games.")
+        })
+    );
+    assert_eq!(llm.chats(), vec![openai_chat()]);
+    assert_eq!(llm.connections(), vec![LlmConnection::OpenAi]);
+}
+
+#[test]
 fn it_should_budget_from_the_capped_anthropic_context() {
     // 400 lines of 1000 characters: two parts within ~326400, the budget at
     // the 131072 cap, where Ollama's default 12288 would need fourteen.
@@ -3297,6 +3334,47 @@ Rules:
 - Use only what the part summaries says. Include a number only if the part summaries states it, and give it exactly. Do not add names, numbers or comparisons of your own.
 - The part summaries is auto-generated and may misspell names; use the title to correct them.
 - Ignore sponsors, ads and requests to like or subscribe."#;
+
+/// AI and summaries on, with OpenAI-compatible and no Ollama URL.
+fn openai_summaries_on() -> Preferences {
+    Preferences {
+        ai_provider: AiProvider::OpenAi,
+        ollama_url: None,
+        openai: OpenAiSettings {
+            summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+            ..OpenAiSettings::default()
+        },
+        ..summaries_on()
+    }
+}
+
+/// The OpenAI-compatible server listing `deepseek-v4.1-flash`, with its
+/// 163,840-token window.
+fn openai_server() -> LlmServer {
+    LlmServer {
+        version: None,
+        models: vec![LlmModel {
+            name: "deepseek-v4.1-flash".to_string(),
+            display_name: None,
+            size_bytes: None,
+            thinking: false,
+            context_window: Some(163_840),
+        }],
+    }
+}
+
+/// The one call for `SHORT_SRT` on OpenAI-compatible defaults.
+fn openai_chat() -> LlmChat {
+    LlmChat {
+        model: "deepseek-v4.1-flash".to_string(),
+        context_length: 131_072,
+        temperature: 0.0,
+        thinking: false,
+        effort: Effort::Low,
+        max_output_tokens: 16_000,
+        ..one_call_chat()
+    }
+}
 
 /// AI and summaries on, with Anthropic and no Ollama URL.
 fn anthropic_summaries_on() -> Preferences {
