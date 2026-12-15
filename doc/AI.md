@@ -46,15 +46,22 @@ Set `YARRTUBE_OPENAI_API_URL` to the server's base URL including `/v1`, e.g.
 There is no default model: pick one in **Settings → AI → Test connection**
 for each feature that is on.
 
+The input budget uses the model's context window as the server lists it,
+capped at 131072 tokens. When the server lists none, the cap is used, as with
+Anthropic; a model with a smaller real window refuses an oversized call as too
+long, and a summary is retried once with a smaller input.
+
 Requests map like this:
 
 - **Provider unavailable**: no URL, no saved model, a model the server no
   longer lists, a connection failure, or HTTP 401/402/403/404. The step waits
   and retries in 6 hours without spending an attempt.
-- **Refused by the server or model**: HTTP 400 (including an unsupported
-  `json_schema` response format, or `context_length_exceeded`), a refusal,
-  `content_filter` or an empty answer. The attempt fails under the normal
-  retry schedule.
+- **Refused by the server or model**: HTTP 4xx other than
+  401/402/403/404/408/429 (including an unsupported `json_schema` response
+  format), a refusal,
+  `content_filter` or an empty answer. Exceeding the context length, or HTTP
+  413, is refused as too long. The attempt fails under the normal retry
+  schedule.
 - **Server fault**: HTTP 408/429/5xx or an `error` in a 200 response. A
   later sync tries again.
 

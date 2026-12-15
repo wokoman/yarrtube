@@ -4,7 +4,7 @@ use crate::domain::llm_server::{
 };
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
-    SummaryPrompt, SummarySettings, UNLISTED_WINDOW,
+    SummaryPrompt, SummarySettings,
 };
 use crate::domain::services::{
     VideoOwnerFinder, VideoOwnerFinderApi, VideoUpdater, VideoUpdaterApi,
@@ -85,9 +85,7 @@ impl SummaryCall {
     fn openai(model: &SummaryModel, settings: &OpenAiSettings, listed: &LlmModel) -> Self {
         Self {
             model: model.clone(),
-            context_length: ContextLength::of_window(
-                listed.context_window.or(Some(UNLISTED_WINDOW)),
-            ),
+            context_length: ContextLength::of_window(listed.context_window),
             max_output_tokens: HOSTED_SUMMARY_MAX_OUTPUT_TOKENS,
             temperature: 0.0,
             thinking: false,

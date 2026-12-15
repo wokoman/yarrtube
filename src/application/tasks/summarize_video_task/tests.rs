@@ -2955,7 +2955,7 @@ fn it_should_budget_from_the_capped_openai_context() {
 }
 
 #[test]
-fn it_should_budget_from_32768_when_openai_lists_no_window() {
+fn it_should_budget_from_the_cap_when_openai_lists_no_window() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
     let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
@@ -2991,11 +2991,11 @@ fn it_should_budget_from_32768_when_openai_lists_no_window() {
 
     assert_eq!(
         llm.chats().first().map(|chat| chat.context_length),
-        Some(32_768)
+        Some(131_072)
     );
     let within_budget = sent_messages(&llm)
         .iter()
-        .map(|messages| messages.chars() <= 81_600)
+        .map(|messages| messages.chars() <= 326_400)
         .collect::<Vec<_>>();
     assert!(!within_budget.is_empty());
     assert!(within_budget.into_iter().all(|within| within));

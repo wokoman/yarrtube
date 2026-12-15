@@ -39,8 +39,8 @@ to all of them with one adapter. See sergigp/yarrtube#230.
   `response_format: {type: json_schema, strict: true}`. No temperature and no
   context length.
   - The context used for the input budget is the model's context window from
-    the model list (`max_input_tokens` or `context_length`), capped at 131072,
-    or 32768 when the server lists none.
+    the model list (`max_input_tokens` or `context_length`), capped at 131072;
+    when the server lists none, the cap is used.
   - The categorizer's "retry without thinking" step never applies.
 - **Model list.** `GET /api/llm/openai` lists the server's models, from
   `GET {url}/models`, sorted by id.
@@ -55,9 +55,9 @@ to all of them with one adapter. See sergigp/yarrtube#230.
   - Server fault, a failed attempt that never leads to Failed on its own: 408,
     429, 5xx, and a 200 whose body holds an `error`.
   - Rejected call: `finish_reason: length`, `finish_reason: content_filter` or
-    a `refusal`, any 400 (refused as too long when it says the context length
-    is exceeded), an empty answer. A server that rejects `json_schema` lands
-    here, with no prompt-only fallback.
+    a `refusal`, any other 4xx (refused as too long on 413 or when it says the
+    context length is exceeded), an empty answer. A server that rejects
+    `json_schema` lands here, with no prompt-only fallback.
 - **Failed resets.** Changing the provider or any OpenAI-compatible summary,
   categorization or tagging setting resets Failed summaries, `failed` verdicts
   and Failed taggings, as Anthropic's settings do.

@@ -12,6 +12,7 @@
 - SQLite schema: none (preferences are a JSON document).
 - Out of scope: streaming, tool calls, OpenAI's Responses API, a prompt-only schema fallback, decision models (sergigp/yarrtube#231).
 - Risk: servers disagree on error shapes; the mapping keys on HTTP status first and only reads `error.metadata.error_type` / the message for the context-length case.
+- Context window: an unlisted window uses the same 131072 cap as Anthropic (`ContextLength::of_window(None)`), not a smaller fallback; a model with a shorter window refuses an oversized call as too long, and the summarizer retries once with a smaller input.
 - Check: the ## Test Plan test names are the behaviour contract; review those and the final /audit-change result, not the prose below.
 
 ## Diagrams
@@ -204,10 +205,8 @@ impl CategorizationCall {
 impl TaggingCall { pub fn openai(model: &TaggingModel, settings: &OpenAiSettings) -> Self; }
 
 // src/domain/preferences/context_length.rs
-/// The context assumed when the server lists no window for the model.
-pub const UNLISTED_WINDOW: u32 = 32_768;
-// ContextLength::of_window(None) stays MAX for Anthropic; OpenAI calls pass
-// `listed.context_window.or(Some(UNLISTED_WINDOW))`.
+// ContextLength::of_window(None) stays MAX for both Anthropic and OpenAI;
+// OpenAI calls pass `listed.context_window`.
 ```
 
 ```rust
@@ -278,7 +277,7 @@ export interface OpenAiServer { models: OpenAiModel[] }
 ## Call Stack
 
 1. **Check.** `GET /api/llm/openai` → `llm::get_openai` → `LlmServerSearcher::get(OpenAi)`: without `available.openai` → `NotConfigured(OpenAi)` → 404; else `RoutingLlmServerRepository::find(&OpenAi)` → `OpenAiLlmServerRepository::find()` → `GET {api_url}/models` (bearer when a key is set, 5 s) → `LlmServer { version: None, models: [{ name: id, context_window: max_input_tokens.or(context_length) }] }` sorted by name → `OpenAiResponse`.
-2. **Summary.** `VideoSummarizer::prepare` → `connection()` = `OpenAi` → `summary_call`: `preferences.openai.summaries_model` `None` → `Skip::Unavailable` (+6 h); else `check_server` → `SummaryCall::openai(model, &preferences.openai, &listed)` (context `of_window(listed.or(32768))`, 16000 out, effort) → `chat(&OpenAi, LlmChat{..})` → `POST {api_url}/chat/completions` `{model, messages:[system,user], max_completion_tokens, reasoning_effort, stream:false}`.
+2. **Summary.** `VideoSummarizer::prepare` → `connection()` = `OpenAi` → `summary_call`: `preferences.openai.summaries_model` `None` → `Skip::Unavailable` (+6 h); else `check_server` → `SummaryCall::openai(model, &preferences.openai, &listed)` (context `of_window(listed.context_window)`, 16000 out, effort) → `chat(&OpenAi, LlmChat{..})` → `POST {api_url}/chat/completions` `{model, messages:[system,user], max_completion_tokens, reasoning_effort, stream:false}`.
 3. **Categorization.** `VideoCategorizer::prepare` → `unchecked_call` / `checked` gain an `OpenAi` arm → `CategorizationCall::openai(..)`, `thinking = false` → `CategorizationQuestion::chat(&call, false)` → body adds `response_format: {type: json_schema, json_schema: {name: "answer", strict: true, schema: closed(schema)}}`.
 4. **Tagging.** `VideoTagger::call` gains `OpenAi` → `TaggingCall::openai(..)`; no model saved → `Skip::Unavailable`.
 5. **Reply mapping.** 200: `error` present (top-level or in the choice, or `finish_reason` `error`) → plain error; `choices[0].finish_reason` `length` → `stopped_at_limit`; `content_filter` / `message.refusal` / empty content → `refused`; else answer with `usage.prompt_tokens` / `completion_tokens`, thinking from `reasoning_content` or `reasoning`. Non-200: 401/402/403/404 → tagged `LlmServerUnreachable`; 408/429/5xx → plain error; 413 → `refused_as_too_long`; other 4xx → `refused` (`refused_as_too_long` when the body says the context length is exceeded).
@@ -311,7 +310,7 @@ Task `application/tasks/summarize_video_task/tests.rs`:
 
 14. `it_should_summarize_with_the_openai_model_and_effort`: chat to `OpenAi` with the model, effort `low`, 16000 max output; summary stored with the model id.
 15. `it_should_budget_from_the_capped_openai_context`: a 163840 window budgets from 131072.
-16. `it_should_budget_from_32768_when_openai_lists_no_window`.
+16. `it_should_budget_from_the_cap_when_openai_lists_no_window`: no window budgets from 131072, as Anthropic does.
 17. `it_should_wait_when_no_openai_summaries_model_is_saved`: no call, status and attempts unchanged, +6 h.
 18. `it_should_wait_when_the_openai_model_isnt_listed`.
 19. `it_should_wait_when_openai_is_unavailable_during_a_call`.

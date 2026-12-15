@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Summary Settings Sent To An OpenAI-Compatible Server
-With the OpenAI-compatible provider, every request SHALL use the saved `openai_summaries_model` and `openai_summaries_effort` and an output cap of 16000 tokens (see "OpenAI-Compatible Request Shape" in `llm-connection`). The context length used for the input budget SHALL be the model's context window as the server lists it, at most 131072, or 32768 when the server lists none. The Ollama and Anthropic summary settings SHALL NOT be used.
+With the OpenAI-compatible provider, every request SHALL use the saved `openai_summaries_model` and `openai_summaries_effort` and an output cap of 16000 tokens (see "OpenAI-Compatible Request Shape" in `llm-connection`). The context length used for the input budget SHALL be the model's context window as the server lists it, capped at 131072; when the server lists none, the cap is used. The Ollama and Anthropic summary settings SHALL NOT be used.
 
 #### Scenario: DeepSeek request
 - **WHEN** the provider is OpenAI-compatible, the saved model is `deepseek-v4.1-flash` with effort `low`, and the server lists it with a 163840-token context window
@@ -9,7 +9,7 @@ With the OpenAI-compatible provider, every request SHALL use the saved `openai_s
 
 #### Scenario: No context window listed
 - **WHEN** the provider is OpenAI-compatible and the server lists the saved model with no context window
-- **THEN** the input budget is computed from a context length of 32768
+- **THEN** the input budget is computed from a context length of 131072
 
 #### Scenario: Summary stored with the model id
 - **WHEN** the server answers with a summary
