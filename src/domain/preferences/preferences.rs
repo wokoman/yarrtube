@@ -150,8 +150,7 @@ impl Preferences {
         change: PreferencesChange,
         available: ProviderAvailability,
     ) -> Result<Self, ValidationError> {
-        self.ensure_anthropic_has_key(&change, available.anthropic)?;
-        self.ensure_openai_has_url(&change, available.openai)?;
+        self.ensure_provider_available(&change, available)?;
         let summaries = SummarySettings {
             enabled: change.summaries_enabled.unwrap_or(self.summaries.enabled),
             model: change.summaries_model.unwrap_or(self.summaries.model),
@@ -265,38 +264,28 @@ impl Preferences {
         updated.ensure_ai_has_url()
     }
 
-    /// Without a key, Anthropic can't be picked, nor AI turned on with it.
-    /// Other changes are kept while it stays saved, so a removed key doesn't
+    /// Without its credential (an Anthropic key, an OpenAI-compatible URL), a
+    /// hosted provider can't be picked, nor AI turned on with it. Other
+    /// changes are kept while it stays saved, so a removed credential doesn't
     /// block every save.
-    fn ensure_anthropic_has_key(
+    fn ensure_provider_available(
         &self,
         change: &PreferencesChange,
-        anthropic_available: bool,
+        available: ProviderAvailability,
     ) -> Result<(), ValidationError> {
         let provider = change.ai_provider.unwrap_or(self.ai_provider);
         let starts_using = change.ai_provider.is_some() || change.ai_enabled == Some(true);
-        match (provider, starts_using, anthropic_available) {
-            (AiProvider::Anthropic, true, false) => Err(ValidationError(
+        if !starts_using {
+            return Ok(());
+        }
+        match provider {
+            AiProvider::Anthropic if !available.anthropic => Err(ValidationError(
                 "Set YARRTUBE_ANTHROPIC_API_KEY to use Anthropic".to_string(),
             )),
-            _ => Ok(()),
-        }
-    }
-
-    /// Without a URL, the OpenAI-compatible provider can't be picked, nor AI
-    /// turned on with it.
-    fn ensure_openai_has_url(
-        &self,
-        change: &PreferencesChange,
-        openai_available: bool,
-    ) -> Result<(), ValidationError> {
-        let provider = change.ai_provider.unwrap_or(self.ai_provider);
-        let starts_using = change.ai_provider.is_some() || change.ai_enabled == Some(true);
-        match (provider, starts_using, openai_available) {
-            (AiProvider::OpenAi, true, false) => Err(ValidationError(
+            AiProvider::OpenAi if !available.openai => Err(ValidationError(
                 "Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server".to_string(),
             )),
-            _ => Ok(()),
+            AiProvider::Ollama | AiProvider::Anthropic | AiProvider::OpenAi => Ok(()),
         }
     }
 
