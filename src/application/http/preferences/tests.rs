@@ -2458,6 +2458,32 @@ async fn it_should_retry_failed_taggings_if_the_ollama_url_changes() {
 }
 
 #[tokio::test]
+async fn it_should_reset_failed_taggings_when_the_openai_tagging_model_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = failed_tagging_video();
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = preferences_updater(&db, repository);
+    let request = UpdatePreferencesRequest {
+        openai_tagging_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            tagging: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_keep_failed_taggings_if_tagging_is_only_turned_on() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));

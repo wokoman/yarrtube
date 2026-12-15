@@ -133,6 +133,8 @@ impl Preferences {
             || self.tagging.context_length != other.tagging.context_length
             || self.anthropic.tagging_model != other.anthropic.tagging_model
             || self.anthropic.tagging_effort != other.anthropic.tagging_effort
+            || self.openai.tagging_model != other.openai.tagging_model
+            || self.openai.tagging_effort != other.openai.tagging_effort
     }
 
     /// Whether `other` lists category playlists in Plex differently.
