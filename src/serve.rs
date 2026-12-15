@@ -1610,6 +1610,23 @@ mod tests {
     }
 
     #[test]
+    fn it_should_default_the_openrouter_api_url() {
+        let urls = [None, Some(""), Some("http://127.0.0.1:9999")].map(|url| {
+            openrouter_config_from(Some("sk-or-test".to_string()), url.map(str::to_string))
+                .map(|config| config.api_url)
+        });
+
+        assert_eq!(
+            urls,
+            [
+                Some(DEFAULT_OPENROUTER_API_URL.to_string()),
+                Some(DEFAULT_OPENROUTER_API_URL.to_string()),
+                Some("http://127.0.0.1:9999".to_string()),
+            ]
+        );
+    }
+
+    #[test]
     fn it_should_default_the_anthropic_api_url() {
         let urls = [None, Some(""), Some("http://127.0.0.1:9999")].map(|url| {
             anthropic_config_from(Some("sk-ant-test".to_string()), url.map(str::to_string))
