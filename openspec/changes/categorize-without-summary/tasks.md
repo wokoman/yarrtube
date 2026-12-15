@@ -22,7 +22,7 @@
 - [x] 2.10 `it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_on`: sync of a video with `Unavailable` subtitles, a description, a pending category and the opt-in on schedules `CategorizeVideo`.
 - [x] 2.11 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_off`: the same video with the opt-in off schedules no `CategorizeVideo`.
 - [x] 2.12 `it_should_not_schedule_a_categorization_while_subtitles_are_still_pending`: `Pending` subtitles with the opt-in on schedules `FetchSubtitles` when due, never `CategorizeVideo`.
-- [ ] 2.13 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags`: `Unavailable` subtitles, opt-in on, a pending category and no metadata (or metadata with only a genre); nothing scheduled.
+- [x] 2.13 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags`: `Unavailable` subtitles, opt-in on, a pending category and no metadata (or metadata with only a genre); nothing scheduled.
 - [ ] 2.14 `it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_source_has_summaries_off`: channel with `summaries_enabled` `false` and `categorization_enabled` `true`, subtitles `Unavailable`, opt-in on; nothing scheduled.
 - [ ] 2.15 Web: `it hides the categorizing without subtitles switch while categorization is off` (no switch until AI, summaries and categorization are on; off on a fresh install).
 - [ ] 2.16 Web: `it saves only categorization_without_summary when the switch is turned on` (the save bar names "Categorize videos without subtitles"; `PATCH /api/preferences` holds only that field).

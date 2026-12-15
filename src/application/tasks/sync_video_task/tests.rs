@@ -2994,6 +2994,50 @@ fn it_should_not_schedule_a_categorization_while_subtitles_are_still_pending() {
 }
 
 #[test]
+fn it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags()
+ {
+    let scheduled = [false, true].map(|genre_only| {
+        let db = TestDatabase::new();
+        let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+        let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+        let task_repository = Arc::new(SqliteTaskRepository::new(
+            db.database(),
+            Arc::new(FixedClock(fixed_timestamp())),
+        ));
+        let video = uncaptioned_video();
+        video_repository.insert(&video).unwrap();
+        if genre_only {
+            seed_metadata_with(&db, &video, "", Some("Sports".to_string()), vec![]);
+        }
+        seed_channel_with_categorization(&db, &video, true);
+        SqliteCategoryRepository::new(db.database())
+            .insert(&prompted_category("Sicilian", &[]))
+            .unwrap();
+        preferences_repository
+            .save(&categorization_without_summary_on())
+            .unwrap();
+        let task = sync_task_of_downloaded_video(
+            &db,
+            video_repository,
+            task_repository.clone(),
+            preferences_repository,
+        );
+
+        let result = run(&task, &task_for(&video));
+
+        (result, task_repository.list_non_completed().unwrap())
+    });
+
+    assert_eq!(
+        scheduled,
+        [
+            (Ok(TaskOutcome::Unchanged), vec![]),
+            (Ok(TaskOutcome::Unchanged), vec![])
+        ]
+    );
+}
+
+#[test]
 fn it_should_not_schedule_a_categorization_when_the_source_has_categorization_off() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
@@ -3563,18 +3607,34 @@ fn categorization_without_summary_on() -> Preferences {
 
 /// Stores `video`'s metadata with a description, a genre and YouTube tags.
 fn seed_metadata(db: &TestDatabase, video: &Video) {
+    seed_metadata_with(
+        db,
+        video,
+        "A description of the video.",
+        Some("Sports".to_string()),
+        vec!["chess".to_string()],
+    );
+}
+
+fn seed_metadata_with(
+    db: &TestDatabase,
+    video: &Video,
+    plot: &str,
+    genre: Option<String>,
+    tags: Vec<String>,
+) {
     let directory = tempfile::tempdir().unwrap();
     SqliteVideoMetadataRepository::new(db.database())
         .save(
             &video.id,
             &VideoMetadata::new(
                 "My Video",
-                "A description of the video.",
+                plot,
                 "Some Channel",
                 "Some Channel",
                 fixed_timestamp(),
-                Some("Sports".to_string()),
-                vec!["chess".to_string()],
+                genre,
+                tags,
                 "yt1",
                 None,
                 "My Video",
