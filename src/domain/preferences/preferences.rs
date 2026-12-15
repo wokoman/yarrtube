@@ -120,6 +120,8 @@ impl Preferences {
             || calls(&self.categorization) != calls(&other.categorization)
             || self.anthropic.categorization_model != other.anthropic.categorization_model
             || self.anthropic.categorization_effort != other.anthropic.categorization_effort
+            || self.openai.categorization_model != other.openai.categorization_model
+            || self.openai.categorization_effort != other.openai.categorization_effort
     }
 
     /// Whether `other` tags differently: another provider, server, model,
