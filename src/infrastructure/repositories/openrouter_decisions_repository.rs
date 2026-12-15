@@ -456,4 +456,21 @@ mod tests {
         models.assert();
     }
 
+    #[test]
+    fn it_should_fail_the_check_on_an_answer_that_isnt_the_api() {
+        let bodies = [
+            "not json",
+            r#"{"data": [{"id": "x"}]}"#,
+        ];
+        for body in bodies {
+            let mut server = mockito::Server::new();
+            let _models = server
+                .mock("GET", "/models?output_modalities=decisions")
+                .with_body(body)
+                .create();
+
+            assert!(repository(&server).find().is_err(), "body {body}");
+        }
+    }
+
 }
