@@ -53,7 +53,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 3.1 `it_should_send_the_key_as_a_bearer_token`
 - [x] 3.2 `it_should_send_no_authorization_without_a_key`
 - [x] 3.3 `it_should_post_the_model_messages_max_tokens_and_reasoning_effort`
-- [ ] 3.4 `it_should_send_the_schema_as_a_strict_json_schema_response_format`: `additionalProperties: false` on every object.
+- [x] 3.4 `it_should_send_the_schema_as_a_strict_json_schema_response_format`: `additionalProperties: false` on every object.
 - [ ] 3.5 `it_should_send_no_temperature`
 - [ ] 3.6 `it_should_read_the_content_reasoning_and_usage`
 - [ ] 3.7 `it_should_report_a_length_finish_as_stopped_at_the_limit`

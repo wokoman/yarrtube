@@ -461,6 +461,64 @@ mod tests {
         completion.assert();
     }
 
+    #[test]
+    fn it_should_send_the_schema_as_a_strict_json_schema_response_format() {
+        let mut server = mockito::Server::new();
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {"Tech": {
+                "type": "object",
+                "properties": {"reason": {"type": "string"}, "belongs": {"type": "boolean"}},
+                "required": ["reason", "belongs"],
+            }},
+            "required": ["Tech"],
+        });
+        let completion = server
+            .mock("POST", "/v1/chat/completions")
+            .match_body(mockito::Matcher::Json(serde_json::json!({
+                "model": "deepseek-v4.1-flash",
+                "messages": [
+                    {"role": "system", "content": "Be brief."},
+                    {"role": "user", "content": "Title: Sicilian"},
+                ],
+                "max_completion_tokens": 16000,
+                "reasoning_effort": "medium",
+                "stream": false,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "answer",
+                        "strict": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {"Tech": {
+                                "type": "object",
+                                "properties": {"reason": {"type": "string"}, "belongs": {"type": "boolean"}},
+                                "required": ["reason", "belongs"],
+                                "additionalProperties": false,
+                            }},
+                            "required": ["Tech"],
+                            "additionalProperties": false,
+                        },
+                    },
+                },
+            })))
+            .with_body(ANSWER)
+            .create();
+        let with_schema = LlmChat {
+            format: Some(schema),
+            ..chat()
+        };
+
+        let result = repository(&server).chat(&with_schema);
+
+        assert_eq!(
+            result.map(|reply| reply.content).map_err(|e| e.to_string()),
+            Ok("Three games.".to_string())
+        );
+        completion.assert();
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
