@@ -649,6 +649,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_an_empty_answer_as_refused() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":2}}"#,
+            )
+            .create();
+
+        assert_eq!(
+            repository(&server).chat(&chat()).unwrap(),
+            LlmReply {
+                input_tokens: 900,
+                output_tokens: 2,
+                ..LlmReply::refused("the answer is empty")
+            }
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
