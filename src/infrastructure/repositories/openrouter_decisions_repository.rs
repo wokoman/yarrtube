@@ -723,4 +723,33 @@ mod tests {
         assert!(error.is::<DecisionEngineUnavailable>(), "{error:#}");
     }
 
+    #[test]
+    fn it_should_never_print_the_api_key() {
+        let secret = "sk-or-secret-123";
+        let config = OpenRouterConfig {
+            api_url: "https://openrouter.ai/api/v1".to_string(),
+            api_key: OpenRouterApiKey::new(secret.to_string()),
+        };
+        assert!(!format!("{config:?}").contains(secret));
+        assert!(!format!("{:?}", config.api_key).contains(secret));
+
+        let mut server = mockito::Server::new();
+        let _decisions = server
+            .mock("POST", "/decisions")
+            .with_status(401)
+            .with_body(error_body("Invalid API key"))
+            .create();
+        let repo = OpenRouterDecisionsRepository::new(Some(OpenRouterConfig {
+            api_url: server.url(),
+            api_key: OpenRouterApiKey::new(secret.to_string()),
+        }));
+        let error = repo.decide(&request(vec![question("tech", None)])).unwrap_err();
+        assert!(!format!("{error:#}").contains(secret));
+        assert!(!error.to_string().contains(secret));
+
+        let repo = OpenRouterDecisionsRepository::new(None);
+        let error = repo.find().unwrap_err();
+        assert!(!format!("{error:#}").contains(secret));
+    }
+
 }
