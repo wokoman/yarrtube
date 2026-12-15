@@ -883,6 +883,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn it_should_fail_the_check_on_an_answer_that_isnt_a_model_list() {
+        let failed = ["<html>Router login</html>", r#"{"models":[]}"#].map(|body| {
+            let mut server = mockito::Server::new();
+            let _models = server.mock("GET", "/v1/models").with_body(body).create();
+            repository(&server)
+                .find()
+                .map_err(|e| (e.is::<LlmServerUnreachable>(), e.to_string()))
+        });
+
+        assert_eq!(
+            failed,
+            [
+                Err((
+                    false,
+                    "/models didn't answer as an OpenAI-compatible server".to_string()
+                )),
+                Err((
+                    false,
+                    "/models didn't answer as an OpenAI-compatible server".to_string()
+                )),
+            ]
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
