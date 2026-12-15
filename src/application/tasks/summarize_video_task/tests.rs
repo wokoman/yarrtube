@@ -2948,6 +2948,53 @@ fn it_should_budget_from_32768_when_openai_lists_no_window() {
 }
 
 #[test]
+fn it_should_wait_when_the_openai_model_isnt_listed() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let summary_repository = Arc::new(SqliteVideoSummaryRepository::new(db.database()));
+    let llm = Arc::new(FakeLlmServerRepository::new(LlmServer {
+        version: None,
+        models: vec![LlmModel {
+            name: "glm-5.3-flash".to_string(),
+            display_name: None,
+            size_bytes: None,
+            thinking: false,
+            context_window: None,
+        }],
+    }));
+    let video = Video {
+        summary: retrying_summary(4),
+        ..subtitled_video()
+    };
+    video_repository.insert(&video).unwrap();
+    preferences_repository.save(&openai_summaries_on()).unwrap();
+    seed_channel(&db, &video, true);
+    seed_transcript(&db, &video, "es");
+    let task = summarize_video_task(
+        &db,
+        video_repository.clone(),
+        preferences_repository,
+        summary_repository.clone(),
+        llm.clone(),
+        files_with(SHORT_SRT),
+    );
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + Duration::hours(6),
+            reason: "deepseek-v4.1-flash isn't listed by the OpenAI-compatible server".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(summary_repository.find(&video.id).unwrap(), None);
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
 fn it_should_wait_when_no_openai_summaries_model_is_saved() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
