@@ -85,8 +85,9 @@ None.
     `PreferencesChange.categorization_without_summary`,
     `Preferences::changes_categorization` ignores it
   - `domain/video`: `Subtitles::wont_be_fetched`
-  - `domain/video_category`: `CategorizationSubject`, `VideoDetails` (with
-    `is_empty`), `CategorizationQuestion::new` takes the subject
+  - `domain/video_category`: `CategorizationSubject`, `VideoDetails` (built
+    only by `of`, `None` without a description or YouTube tags),
+    `CategorizationQuestion::new` takes the subject
   - `domain/services`: `VideoCategorizer` reads `VideoMetadata` and chooses the
     subject, `VideoReconciler::categorization_wanted` reads it too and opens
     the gate

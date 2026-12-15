@@ -290,8 +290,8 @@ impl VideoCategorizer {
     }
 
     /// Summary when the summary is Done; Details when the opt-in is on,
-    /// the subtitles will never arrive and the details aren't empty; else
-    /// NotWanted.
+    /// the subtitles will never arrive and the metadata has a description
+    /// or YouTube tags; else NotWanted.
     fn subject(
         &self,
         video: &Video,
@@ -308,10 +308,9 @@ impl VideoCategorizer {
             return Err(Skip::NotWanted("the video has no summary"));
         }
         let metadata = self.video_metadata_repository.find(&video.id)?;
-        let details = VideoDetails::of(metadata.as_ref());
-        if details.is_empty() {
+        let Some(details) = VideoDetails::of(metadata.as_ref()) else {
             return Err(Skip::NotWanted("the video has no description or tags"));
-        }
+        };
         Ok(CategorizationSubject::Details(details))
     }
 

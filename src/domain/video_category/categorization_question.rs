@@ -29,32 +29,31 @@ pub enum CategorizationSubject {
 }
 
 /// The fields a video without a summary is judged from, cut as tagging
-/// cuts them: 1,500 characters of description, 15 YouTube tags.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// cuts them: 1,500 characters of description, 15 YouTube tags. Built only
+/// by `of`, so it always has a description or YouTube tags to judge from.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoDetails {
-    pub description: String,
-    pub genre: String,
-    pub tags: Vec<String>,
+    description: String,
+    genre: String,
+    tags: Vec<String>,
 }
 
 impl VideoDetails {
     /// The metadata's description, genre and YouTube tags, cut as tagging
-    /// cuts them.
-    pub fn of(metadata: Option<&VideoMetadata>) -> Self {
-        let Some(metadata) = metadata else {
-            return Self::default();
-        };
-        Self {
-            description: metadata.plot.chars().take(DESCRIPTION_CHARS).collect(),
-            genre: metadata.genre.clone().unwrap_or_default(),
-            tags: metadata.tags.iter().take(YOUTUBE_TAGS).cloned().collect(),
+    /// cuts them; `None` when it has neither a description nor YouTube tags
+    /// — genre alone doesn't count.
+    pub fn of(metadata: Option<&VideoMetadata>) -> Option<Self> {
+        let metadata = metadata?;
+        let description: String = metadata.plot.chars().take(DESCRIPTION_CHARS).collect();
+        let tags: Vec<String> = metadata.tags.iter().take(YOUTUBE_TAGS).cloned().collect();
+        if description.is_empty() && tags.is_empty() {
+            return None;
         }
-    }
-
-    /// No description and no YouTube tags: nothing to judge from. Genre
-    /// alone doesn't count.
-    pub fn is_empty(&self) -> bool {
-        self.description.is_empty() && self.tags.is_empty()
+        Some(Self {
+            description,
+            genre: metadata.genre.clone().unwrap_or_default(),
+            tags,
+        })
     }
 }
 

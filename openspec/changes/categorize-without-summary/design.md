@@ -7,7 +7,7 @@
 - Sources still need both `summaries_enabled` and `categorization_enabled` (`owner.categorizes()`); no source-side change.
 - The "no summary" instruction lives in the code-built user message, not a new system prompt version; the shipped `v2-batch` already says "If the details aren't enough to tell, the answer is no", and saved prompts keep working.
 - Verdicts made without a summary stand if subtitles and a summary arrive later; removing a verdict re-asks it.
-- New/changed names: `CategorizationSubject`, `VideoDetails` (`of`, `is_empty`), `CategorizationSettings.without_summary`, `Subtitles::wont_be_fetched`, `VideoCategorizer` takes `VideoMetadataRepository`, `VideoReconciler::categorization_wanted` reads it too, DTO field `categorization_without_summary`.
+- New/changed names: `CategorizationSubject`, `VideoDetails` (`of`, `None` when there's nothing to judge from), `CategorizationSettings.without_summary`, `Subtitles::wont_be_fetched`, `VideoCategorizer` takes `VideoMetadataRepository`, `VideoReconciler::categorization_wanted` reads it too, DTO field `categorization_without_summary`.
 - SQLite schema or migration changes: none; preferences JSON gains `categorization_without_summary` (missing reads as `false`).
 - Out of scope: sources with `summaries_enabled` false, re-asking verdicts when a summary arrives, a new prompt version.
 - Risks and assumptions: `VideoMetadata` is stored for downloaded videos during reconcile, so a video whose metadata is missing or failed to store is skipped until it is stored; `evals/categories/videos.json` has no description or YouTube tags, so its 2026-12-15 `--no-summary` run measured the skipped case (title and chapters only), not what an eligible video is sent.
@@ -38,8 +38,7 @@ classDiagram
     description String
     genre String
     tags Vec~String~
-    of(metadata Option~VideoMetadata~)$ VideoDetails
-    is_empty() bool
+    of(metadata Option~VideoMetadata~)$ Option~VideoDetails~
   }
   class Subtitles {
     wont_be_fetched() bool
@@ -79,7 +78,7 @@ classDiagram
   VideoReconciler ..> Subtitles : wont_be_fetched
   VideoReconciler ..> CategorizationSettings
   VideoReconciler ..> VideoMetadata : reads
-  VideoReconciler ..> VideoDetails : is_empty
+  VideoReconciler ..> VideoDetails : of
   CategorizationQuestion ..> Category
 
   class CategorizationSettings:::changed
@@ -119,7 +118,7 @@ sequenceDiagram
     V-->>R: true
     R->>M: find(video.id)
     M-->>R: Option<VideoMetadata>
-    alt VideoDetails::of(metadata).is_empty()
+    alt VideoDetails::of(metadata) is None
       R-->>T: no description or tags, no Categorize
     end
   else otherwise
@@ -159,10 +158,10 @@ sequenceDiagram
     VC->>MR: find(video.id)
     MR-->>VC: Option<VideoMetadata>
     VC->>VD: of(metadata)
-    VD-->>VC: VideoDetails{description, genre, tags}
-    alt details.is_empty()
+    VD-->>VC: Option<VideoDetails>
+    alt None
       VC-->>T: Skip::NotWanted("the video has no description or tags"), Settled
-    else
+    else Some(details)
       VC->>VC: subject = Details(details)
     end
   else otherwise
@@ -224,19 +223,19 @@ pub enum CategorizationSubject {
 }
 
 /// The fields a video without a summary is judged from, cut as tagging
-/// cuts them: 1,500 characters of description, 15 YouTube tags.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// cuts them: 1,500 characters of description, 15 YouTube tags. Built only
+/// by `of`, so it always has a description or YouTube tags to judge from.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoDetails {
-    pub description: String,
-    pub genre: String,
-    pub tags: Vec<String>,
+    description: String,
+    genre: String,
+    tags: Vec<String>,
 }
 
 impl VideoDetails {
-    pub fn of(metadata: Option<&VideoMetadata>) -> Self;
-    /// No description and no YouTube tags: nothing to judge from. Genre
-    /// alone doesn't count.
-    pub fn is_empty(&self) -> bool;
+    /// `None` when the metadata has neither a description nor YouTube tags;
+    /// genre alone doesn't count.
+    pub fn of(metadata: Option<&VideoMetadata>) -> Option<Self>;
 }
 
 impl CategorizationQuestion {
@@ -273,8 +272,8 @@ impl VideoCategorizer {
     ) -> Self;
 
     /// Summary when the summary is Done; Details when the opt-in is on,
-    /// the subtitles will never arrive and the details aren't empty; else
-    /// NotWanted.
+    /// the subtitles will never arrive and the metadata has a description
+    /// or YouTube tags; else NotWanted.
     fn subject(
         &self,
         video: &Video,
@@ -309,7 +308,7 @@ Sync decides:
 
 1. `sync_video` task → `VideoReconciler::schedule_steps(video, summaries_wanted, categorization_wanted, tagging_wanted)` → `categorization_wanted(video, owner)`:
    - `preferences()` → `Preferences`; `preferences.categorization_available()`, `owner.categorizes()`
-   - `video.summary.status == Done` **or** (`preferences.categorization.without_summary` **and** `video.subtitles.wont_be_fetched()` **and** `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` not `is_empty()`)
+   - `video.summary.status == Done` **or** (`preferences.categorization.without_summary` **and** `video.subtitles.wont_be_fetched()` **and** `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` is `Some`)
    - `video_categorizer.pending(video, owner)` → non-empty `Vec<Category>`
 2. `VideoSyncPlan::for_video(video, summaries_wanted, categorization_wanted, tagging_wanted, now)` → `Categorize` when `categorization_wanted && video.is_categorization_due(now)`
 3. `TaskRepository::schedule(Task::CategorizeVideo { video_id }, now)`
@@ -321,7 +320,7 @@ Categorization run:
    - `preferences_repository.find()` → `Preferences`; `categorization_available()` else `Skip::NotWanted`
    - `subject(video, &preferences)`:
      - `summary.status == Done` → `video_summary_repository.find(video.id)` → `CategorizationSubject::Summary(text)` (error when missing, as today)
-     - `preferences.categorization.without_summary && video.subtitles.wont_be_fetched()` → `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` → `Skip::NotWanted("the video has no description or tags")` when `is_empty()`, else `CategorizationSubject::Details(details)`
+     - `preferences.categorization.without_summary && video.subtitles.wont_be_fetched()` → `video_metadata_repository.find(video.id)` → `VideoDetails::of(metadata)` → `Skip::NotWanted("the video has no description or tags")` when `None`, else `CategorizationSubject::Details(details)`
      - else `Skip::NotWanted("the video has no summary")`
    - `video_owner_finder.find(video)` → `owner.categorizes()`; `pending(video, owner)` empty → `Skip::NothingPending` → `finish`
    - `unchecked_call(&preferences)` → `CategorizationCall`; `check_server(&job)` → `LlmModel`; `checked(job, &model)`

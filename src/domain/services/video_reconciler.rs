@@ -270,7 +270,7 @@ impl VideoReconciler {
             return Ok(false);
         }
         let metadata = self.video_metadata_repository.find(&video.id)?;
-        Ok(!VideoDetails::of(metadata.as_ref()).is_empty())
+        Ok(VideoDetails::of(metadata.as_ref()).is_some())
     }
 
     /// Whether `video` is one for the AI to tag.
