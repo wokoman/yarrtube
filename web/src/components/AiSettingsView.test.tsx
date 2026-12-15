@@ -117,6 +117,15 @@ describe('AiSettingsView', () => {
 
 it('offers OpenAI-compatible only when a URL is set', async () => {
     mockApi({
+      'GET /api/preferences': aPreferences({ anthropic_available: true, openai_available: false }),
+    })
+    const absent = renderWithProviders(<AiSettingsView />)
+
+    expect(await screen.findByRole('radio', { name: 'Ollama' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'OpenAI-compatible' })).not.toBeInTheDocument()
+    absent.unmount()
+
+    mockApi({
       'GET /api/preferences': aPreferences({ openai_available: true }),
     })
     renderWithProviders(<AiSettingsView />)

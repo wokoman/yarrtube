@@ -2989,6 +2989,10 @@ fn it_should_budget_from_32768_when_openai_lists_no_window() {
 
     run(&task, &video).unwrap();
 
+    assert_eq!(
+        llm.chats().first().map(|chat| chat.context_length),
+        Some(32_768)
+    );
     let within_budget = sent_messages(&llm)
         .iter()
         .map(|messages| messages.chars() <= 81_600)

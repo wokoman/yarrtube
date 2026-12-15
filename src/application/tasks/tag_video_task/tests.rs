@@ -1,7 +1,9 @@
 use super::*;
 use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
 use crate::domain::channel_video::ChannelVideo;
-use crate::domain::llm_server::{Effort, LlmChat, LlmModel, LlmReply, LlmServer, OllamaUrl};
+use crate::domain::llm_server::{
+    Effort, LlmChat, LlmConnection, LlmModel, LlmReply, LlmServer, OllamaUrl,
+};
 use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
@@ -246,6 +248,7 @@ fn it_should_tag_with_the_openai_model_and_effort() {
         (chat.model.as_str(), chat.effort),
         ("glm-5.3-flash", Effort::Medium)
     );
+    assert_eq!(llm.connections(), vec![LlmConnection::OpenAi]);
     assert_eq!(tags(&db)[0].model, "glm-5.3-flash");
 }
 
