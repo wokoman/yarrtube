@@ -202,9 +202,9 @@ impl DecisionRepository for OpenRouterDecisionsRepository {
                 .data
                 .into_iter()
                 .map(|model| DecisionModel {
+                    display_name: model.name.unwrap_or_else(|| model.id.clone()),
                     name: model.id,
-                    display_name: model.name,
-                    context_window: Some(model.context_length),
+                    context_window: model.context_length,
                 })
                 .collect(),
         })
@@ -319,8 +319,10 @@ struct ModelsResponse {
 #[derive(Deserialize)]
 struct ListedModel {
     id: String,
-    name: String,
-    context_length: u32,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    context_length: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -475,8 +477,45 @@ mod tests {
     }
 
     #[test]
+    fn it_should_list_a_model_that_lacks_a_name_or_context_length() {
+        let mut server = mockito::Server::new();
+        let _models = server
+            .mock("GET", "/models?output_modalities=decisions")
+            .with_body(
+                serde_json::json!({
+                    "data": [
+                        {"id": "odd/model"},
+                        {"id": "nace-ai/drex-max-v2", "name": "Nace Drex Max v2", "context_length": 128000},
+                    ]
+                })
+                .to_string(),
+            )
+            .create();
+
+        let result = repository(&server).find();
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Ok(DecisionServer {
+                models: vec![
+                    DecisionModel {
+                        name: "odd/model".to_string(),
+                        display_name: "odd/model".to_string(),
+                        context_window: None,
+                    },
+                    DecisionModel {
+                        name: "nace-ai/drex-max-v2".to_string(),
+                        display_name: "Nace Drex Max v2".to_string(),
+                        context_window: Some(128000),
+                    },
+                ],
+            })
+        );
+    }
+
+    #[test]
     fn it_should_fail_the_check_on_an_answer_that_isnt_the_api() {
-        let bodies = ["not json", r#"{"data": [{"id": "x"}]}"#];
+        let bodies = ["not json", r#"{"data": [{"name": "x"}]}"#];
         for body in bodies {
             let mut server = mockito::Server::new();
             let _models = server
