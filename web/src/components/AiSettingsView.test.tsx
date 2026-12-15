@@ -1189,6 +1189,35 @@ describe('AiSettingsView', () => {
     expect(model).toHaveValue('nace-ai/drex-max-v2')
   })
 
+  it('it saves only the changed threshold and rejects one out of range', async () => {
+    const saved = onDecisions()
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer(),
+      'PATCH /api/preferences': { ...saved, openrouter_categorization_threshold: 0.7 },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    const threshold = await screen.findByRole('spinbutton', { name: 'Threshold' })
+    await user.clear(threshold)
+    await user.type(threshold, '0.7')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([{ openrouter_categorization_threshold: 0.7 }])
+
+    await user.clear(threshold)
+    await user.type(threshold, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Threshold must be between 0 and 1 (got 1.5)',
+    )
+    expect(patchBodies(fetchMock)).toHaveLength(1)
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
