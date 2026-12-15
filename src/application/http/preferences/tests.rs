@@ -2240,6 +2240,43 @@ async fn it_should_read_the_decision_defaults_and_availability() {
     );
 }
 
+#[tokio::test]
+async fn it_should_save_the_decisions_engine_and_settings() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+        openrouter_categorization_threshold: Some(0.62),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            categorization_engine: "decisions".to_string(),
+            openrouter_available: true,
+            openrouter_categorization_model: Some("nace-ai/drex-max-v2".to_string()),
+            openrouter_categorization_threshold: 0.62,
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(CategorizationModel::new("nace-ai/drex-max-v2").unwrap()),
+                categorization_threshold: Threshold::new(0.62).unwrap(),
+            },
+            ..Preferences::default()
+        })
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
@@ -2429,4 +2466,26 @@ fn all_on_response() -> PreferencesResponse {
             openrouter_available: false,
         })
     }
+}
+
+/// `preferences_updater` with OpenRouter `openrouter_available`.
+fn openrouter_preferences_updater(
+    db: &TestDatabase,
+    repository: Arc<SqlitePreferencesRepository>,
+    openrouter_available: bool,
+) -> PreferencesUpdater {
+    PreferencesUpdater::new(
+        repository,
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        false,
+        openrouter_available,
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    )
 }
