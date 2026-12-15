@@ -551,6 +551,43 @@ mod tests {
         completion.assert();
     }
 
+    #[test]
+    fn it_should_read_the_content_reasoning_and_usage() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"Three games.","reasoning_content":"Thought.","reasoning":"Other."},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":120}}"#,
+            )
+            .create();
+
+        let reply = repository(&server).chat(&chat()).unwrap();
+
+        assert_eq!(
+            reply,
+            LlmReply {
+                content: "Three games.".to_string(),
+                thinking: "Thought.".to_string(),
+                input_tokens: 900,
+                output_tokens: 120,
+                stopped_at_limit: false,
+                refusal: None,
+                exceeded_context: false,
+            }
+        );
+        let mut fallback = mockito::Server::new();
+        let _completion = fallback
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"Three games.","reasoning":"Another thought."},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":120}}"#,
+            )
+            .create();
+
+        let reply = repository(&fallback).chat(&chat()).unwrap();
+
+        assert_eq!(reply.thinking, "Another thought.");
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
