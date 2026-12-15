@@ -498,13 +498,18 @@ fn openai_config_from(
         return Ok(None);
     };
     let trimmed = api_url.trim_end_matches('/');
-    let valid = ["http://", "https://"].iter().any(|scheme| {
-        trimmed
-            .strip_prefix(scheme)
-            .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
-    });
-    if !valid {
-        bail!("YARRTUBE_OPENAI_API_URL must be an http(s) URL (got \"{api_url}\")");
+    let parsed = match reqwest::Url::parse(trimmed) {
+        Ok(url) => url,
+        Err(_) if trimmed.contains('@') => {
+            bail!("YARRTUBE_OPENAI_API_URL must not include credentials")
+        }
+        Err(_) => bail!("YARRTUBE_OPENAI_API_URL must be an http(s) URL (got \"{trimmed}\")"),
+    };
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("YARRTUBE_OPENAI_API_URL must not include credentials");
+    }
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        bail!("YARRTUBE_OPENAI_API_URL must be an http(s) URL (got \"{trimmed}\")");
     }
     Ok(Some(OpenAiConfig {
         api_url: trimmed.to_string(),
@@ -1686,6 +1691,33 @@ mod tests {
                     .to_string()
             )
         );
+    }
+
+    #[test]
+    fn it_should_reject_an_openai_url_with_an_invalid_port() {
+        let result = openai_config_from(Some("https://example.com:bad/v1".to_string()), None);
+
+        assert_eq!(
+            result
+                .map(|config| config.is_some())
+                .map_err(|e| e.to_string()),
+            Err(
+                "YARRTUBE_OPENAI_API_URL must be an http(s) URL (got \"https://example.com:bad/v1\")"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn it_should_reject_an_openai_url_with_credentials_without_echoing_it() {
+        let result = openai_config_from(Some("https://u:p@host/v1".to_string()), None);
+        let error = result.unwrap_err().to_string();
+
+        assert_eq!(
+            error,
+            "YARRTUBE_OPENAI_API_URL must not include credentials"
+        );
+        assert!(!error.contains("u:p"));
     }
 
     #[test]
