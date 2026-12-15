@@ -4,9 +4,10 @@ use crate::application::http::test_support::categorization_resetter;
 use crate::domain::category::{Category, CategoryColor, CategoryId, CategoryName, CategoryPrompt};
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationSettings, PlaylistOrder, PlaylistWatched,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel,
+    CategorizationSettings, OpenRouterSettings, PlaylistOrder, PlaylistWatched,
     PlexPlaylistSettings, Preferences, ResolvedPreferences, SummarySettings, TaggingModel,
-    TaggingSettings,
+    TaggingSettings, Threshold,
 };
 use crate::domain::services::{PlexEpisodeFinder, PlexLabelSyncer, VideoOwnerFinder};
 use crate::domain::task::{ScheduledTask, Task, TaskStatus};
@@ -2213,6 +2214,30 @@ async fn it_should_not_request_a_tag_backfill_if_tagging_was_available() {
     update(preferences_updater, request).await.unwrap();
 
     assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
+}
+
+#[tokio::test]
+async fn it_should_read_the_decision_defaults_and_availability() {
+    let db = TestDatabase::new();
+    let preferences_searcher = PreferencesSearcher::new(
+        Arc::new(SqlitePreferencesRepository::new(db.database())),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
+        true,
+    );
+
+    let response = get(preferences_searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            categorization_engine: "chat".to_string(),
+            openrouter_available: true,
+            openrouter_categorization_model: None,
+            openrouter_categorization_threshold: 0.55,
+            ..all_on_response()
+        })
+    );
 }
 
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
