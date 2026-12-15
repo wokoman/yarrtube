@@ -213,6 +213,28 @@ async fn it_should_list_openrouter_decision_models_in_the_listed_order() {
     );
 }
 
+#[tokio::test]
+async fn it_should_answer_404_when_openrouter_isnt_configured() {
+    let searcher = DecisionModelSearcher::new(
+        Arc::new(FakeDecisionRepository::new(vec![decision_model(
+            "nace-ai/drex-max-v2",
+            "Drex Max v2",
+            128_000,
+        )])),
+        false,
+    );
+
+    let response = openrouter(searcher).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "OpenRouter isn't configured: set YARRTUBE_OPENROUTER_API_KEY"
+        ))
+    );
+}
+
 async fn get(
     llm_server_searcher: LlmServerSearcher,
     query: OllamaQuery,
