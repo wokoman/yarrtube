@@ -139,6 +139,13 @@ impl VideoTagger {
             return Err(Skip::NotWanted("the video doesn't need tagging"));
         }
         let connection = preferences.connection().context("no Ollama URL is saved")?;
+        if preferences.ai_provider == AiProvider::OpenAi
+            && preferences.openai.tagging_model.is_none()
+        {
+            return Err(Skip::Unavailable(anyhow!(
+                "no OpenAI-compatible tagging model is saved"
+            )));
+        }
         let call = Self::call(&preferences);
         self.check_server(&connection, &call)?;
         Ok(TaggingJob {

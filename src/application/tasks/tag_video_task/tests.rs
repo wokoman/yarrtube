@@ -456,6 +456,35 @@ fn it_should_skip_if_the_video_is_already_tagged() {
 }
 
 #[test]
+fn it_should_wait_when_no_openai_tagging_model_is_saved() {
+    let db = TestDatabase::new();
+    let video = video();
+    seed(&db, &video);
+    save(
+        &db,
+        Preferences {
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings::default(),
+            ..ai_on()
+        },
+    );
+    let llm = llm(vec![reply(CHESS)]);
+
+    let result = run(&task(&db, llm.clone()), &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: now() + Duration::hours(6),
+            reason: "no OpenAI-compatible tagging model is saved".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(tags(&db), vec![]);
+    assert_eq!(tagging(&db, &video), StepState::pending());
+}
+
+#[test]
 fn it_should_wait_if_ollama_is_unreachable() {
     let db = TestDatabase::new();
     let video = video();

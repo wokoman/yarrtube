@@ -38,7 +38,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 2.21 `it_should_fall_back_per_category_without_dropping_thinking_on_openai`
 - [x] 2.22 `it_should_wait_when_openai_is_unavailable_for_categorization`
 - [x] 2.23 `it_should_tag_with_the_openai_model_and_effort`
-- [ ] 2.24 `it_should_wait_when_no_openai_tagging_model_is_saved`
+- [x] 2.24 `it_should_wait_when_no_openai_tagging_model_is_saved`
 - [ ] 2.25 Web: `it offers OpenAI-compatible only when a URL is set`
 - [ ] 2.26 Web: `it saves ai_provider and the picked models when switching to OpenAI-compatible`
 - [ ] 2.27 Web: `it lists OpenAI-compatible models with a Pick a model placeholder and marks a retired one (not available)`
