@@ -2420,6 +2420,22 @@ async fn it_should_reject_a_threshold_out_of_range() {
     );
 }
 
+#[tokio::test]
+async fn it_should_ignore_a_sent_openrouter_available() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository, false);
+    let request: UpdatePreferencesRequest =
+        serde_json::from_value(serde_json::json!({"openrouter_available": true})).unwrap();
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response.map(|response| response.openrouter_available),
+        Ok(false)
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
