@@ -2386,6 +2386,23 @@ async fn it_should_reject_an_unknown_engine() {
     );
 }
 
+#[tokio::test]
+async fn it_should_reject_a_blank_decision_model() {
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_model: Some(Some("".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(any_preferences_updater(), request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Categorization model must be named (got \"\")"
+        ))
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
