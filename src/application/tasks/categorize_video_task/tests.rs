@@ -2773,6 +2773,28 @@ fn it_should_build_one_question_per_category_from_the_rules_and_prompt() {
     );
 }
 
+#[test]
+fn it_should_put_the_whole_prompt_in_instructions_without_belongs_lines() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let category = prompted_category("Sicilian");
+    seed(&db, &video, &[&category]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[("sicilian", Some(0.9))]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert!(question.instructions.contains("The video is about Sicilian."));
+    assert_eq!(question.criteria, None);
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
