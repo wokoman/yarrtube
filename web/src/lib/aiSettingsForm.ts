@@ -118,11 +118,17 @@ export function changedFields(
     tagging_context_length: toNumber(form.tagging_context_length),
     anthropic_tagging_model: form.anthropic_tagging_model,
     anthropic_tagging_effort: form.anthropic_tagging_effort,
-    openai_summaries_model: openaiModel(form.openai_summaries_model),
+    openai_summaries_model: openaiModel(
+      form.openai_summaries_model,
+      saved.openai_summaries_model,
+    ),
     openai_summaries_effort: form.openai_summaries_effort,
-    openai_categorization_model: openaiModel(form.openai_categorization_model),
+    openai_categorization_model: openaiModel(
+      form.openai_categorization_model,
+      saved.openai_categorization_model,
+    ),
     openai_categorization_effort: form.openai_categorization_effort,
-    openai_tagging_model: openaiModel(form.openai_tagging_model),
+    openai_tagging_model: openaiModel(form.openai_tagging_model, saved.openai_tagging_model),
     openai_tagging_effort: form.openai_tagging_effort,
   }
   const before: PreferencesPatch = { ...saved, ollama_url: saved.ollama_url ?? '' }
@@ -168,9 +174,9 @@ function toNumber(text: string): number {
   return text.trim() === '' ? Number.NaN : Number(text)
 }
 
-/** An untouched empty OpenAI-compatible model reads as unset (`null`). */
-function openaiModel(text: string): string | null {
-  return text === '' ? null : text
+/** An empty OpenAI-compatible model field keeps the saved model, or stays unset. */
+function openaiModel(text: string, saved: string | null): string | null {
+  return text === '' ? saved : text
 }
 
 /**
