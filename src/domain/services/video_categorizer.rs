@@ -262,7 +262,6 @@ impl VideoCategorizer {
         if !preferences.categorization_available() {
             return Err(Skip::NotWanted("AI categorization is off"));
         }
-        let subject = self.subject(video, &preferences)?;
         let connection = preferences.connection().context("no Ollama URL is saved")?;
         let Some(owner) = self.video_owner_finder.find(video)? else {
             return Err(Skip::NotWanted("the video has no channel or playlist"));
@@ -272,6 +271,7 @@ impl VideoCategorizer {
                 "its channel or playlist has summaries or categorization off",
             ));
         }
+        let subject = self.subject(video, &preferences)?;
         let pending = self.pending(video, &owner)?;
         if pending.is_empty() {
             return Err(Skip::NothingPending);

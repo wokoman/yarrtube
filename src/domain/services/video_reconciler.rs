@@ -249,9 +249,11 @@ impl VideoReconciler {
     /// preferences allow it, it has a summary or details to judge from, and
     /// categories pending for the AI.
     fn categorization_wanted(&self, video: &Video, owner: &VideoOwner) -> anyhow::Result<bool> {
+        if !owner.categorizes() {
+            return Ok(false);
+        }
         let preferences = self.preferences()?;
-        Ok(owner.categorizes()
-            && preferences.categorization_available()
+        Ok(preferences.categorization_available()
             && self.has_subject_to_categorize(video, &preferences)?
             && !self.video_categorizer.pending(video, owner)?.is_empty())
     }
