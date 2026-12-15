@@ -412,6 +412,28 @@ mod tests {
         completion.assert();
     }
 
+    #[test]
+    fn it_should_send_no_authorization_without_a_key() {
+        let mut server = mockito::Server::new();
+        let completion = server
+            .mock("POST", "/v1/chat/completions")
+            .match_header_missing("authorization")
+            .with_body(ANSWER)
+            .create();
+        let repository = OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: format!("{}/v1", server.url()),
+            api_key: None,
+        });
+
+        let result = repository.chat(&chat());
+
+        assert_eq!(
+            result.map(|reply| reply.content).map_err(|e| e.to_string()),
+            Ok("Three games.".to_string())
+        );
+        completion.assert();
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
