@@ -90,6 +90,7 @@ pub fn ai_verdict(video: &Video, category: &Category, verdict: Verdict) -> Video
         verdict,
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
+        probability: None,
         reason: Some("A reason.".to_string()),
         decided_at: fixed_timestamp(),
     }

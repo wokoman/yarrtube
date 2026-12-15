@@ -424,6 +424,7 @@ fn it_should_keep_the_yes_verdict_categories_of_an_uncategorized_channel() {
             verdict: Verdict::Yes,
             decided_by: VerdictAuthor::Ai,
             model: Some("qwen3:4b".to_string()),
+            probability: None,
             reason: Some("A chess game.".to_string()),
             decided_at: fixed_timestamp(),
         })
@@ -827,6 +828,7 @@ fn it_should_delete_a_removed_videos_verdicts() {
             verdict: Verdict::Yes,
             decided_by: VerdictAuthor::Ai,
             model: Some("qwen3:4b".to_string()),
+            probability: None,
             reason: Some("A Sicilian game.".to_string()),
             decided_at: fixed_timestamp(),
         })

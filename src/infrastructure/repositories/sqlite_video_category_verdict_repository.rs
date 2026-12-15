@@ -11,6 +11,9 @@ use std::collections::{BTreeSet, HashMap};
 pub trait VideoCategoryVerdictRepository: Send + Sync {
     /// Every verdict of `video_ids`, by video then category.
     fn find_many(&self, video_ids: &[VideoId]) -> anyhow::Result<Vec<VideoCategoryVerdict>>;
+    /// Every verdict with a probability (decision verdicts), by video then
+    /// category.
+    fn find_with_probability(&self) -> anyhow::Result<Vec<VideoCategoryVerdict>>;
     /// Replaces the pair's verdict.
     fn save(&self, verdict: &VideoCategoryVerdict) -> anyhow::Result<()>;
     fn delete_for_video(&self, video_id: &VideoId) -> anyhow::Result<()>;
@@ -41,6 +44,7 @@ struct VerdictRow {
     decided_by: String,
     model: Option<String>,
     reason: Option<String>,
+    probability: Option<f64>,
     decided_at: String,
 }
 
@@ -60,7 +64,8 @@ impl VideoCategoryVerdictRepository for SqliteVideoCategoryVerdictRepository {
         let placeholders = vec!["?"; video_ids.len()].join(", ");
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT video_id, category_id, verdict, decided_by, model, reason, decided_at
+                "SELECT video_id, category_id, verdict, decided_by, model, reason, probability,
+                        decided_at
                  FROM video_category_verdicts WHERE video_id IN ({placeholders})
                  ORDER BY video_id, category_id"
             ))
@@ -75,17 +80,40 @@ impl VideoCategoryVerdictRepository for SqliteVideoCategoryVerdictRepository {
         .collect()
     }
 
+    fn find_with_probability(&self) -> anyhow::Result<Vec<VideoCategoryVerdict>> {
+        let conn = self.db.read()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT video_id, category_id, verdict, decided_by, model, reason, probability,
+                        decided_at
+                 FROM video_category_verdicts WHERE probability IS NOT NULL
+                 ORDER BY video_id, category_id",
+            )
+            .context("failed to prepare find verdicts with a probability")?;
+        stmt.query_map([], Self::read_row)
+            .inspect_err(
+                |e| tracing::error!(error = %e, "failed to find verdicts with a probability"),
+            )
+            .context("failed to find verdicts with a probability")?
+            .map(|row| {
+                Self::row_to_verdict(row.context("failed to read video category verdict row")?)
+            })
+            .collect()
+    }
+
     fn save(&self, verdict: &VideoCategoryVerdict) -> anyhow::Result<()> {
         let conn = self.db.write()?;
         conn.execute(
             "INSERT INTO video_category_verdicts
-                (video_id, category_id, verdict, decided_by, model, reason, decided_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                (video_id, category_id, verdict, decided_by, model, reason, probability,
+                 decided_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (video_id, category_id) DO UPDATE SET
                 verdict = excluded.verdict,
                 decided_by = excluded.decided_by,
                 model = excluded.model,
                 reason = excluded.reason,
+                probability = excluded.probability,
                 decided_at = excluded.decided_at",
             params![
                 verdict.video_id.as_str(),
@@ -94,6 +122,7 @@ impl VideoCategoryVerdictRepository for SqliteVideoCategoryVerdictRepository {
                 verdict.decided_by.as_str(),
                 verdict.model,
                 verdict.reason,
+                verdict.probability,
                 verdict.decided_at.to_rfc3339(),
             ],
         )
@@ -218,7 +247,8 @@ impl SqliteVideoCategoryVerdictRepository {
             decided_by: row.get(3)?,
             model: row.get(4)?,
             reason: row.get(5)?,
-            decided_at: row.get(6)?,
+            probability: row.get(6)?,
+            decided_at: row.get(7)?,
         })
     }
 
@@ -230,6 +260,7 @@ impl SqliteVideoCategoryVerdictRepository {
             decided_by: VerdictAuthor::parse(&row.decided_by)?,
             model: row.model,
             reason: row.reason,
+            probability: row.probability,
             decided_at: DateTime::parse_from_rfc3339(&row.decided_at)
                 .context("failed to parse stored decided_at")?
                 .with_timezone(&Utc),
@@ -512,6 +543,7 @@ mod tests {
             decided_by: VerdictAuthor::Ai,
             model: Some("qwen3:4b".to_string()),
             reason: Some("A Sicilian game.".to_string()),
+            probability: None,
             decided_at: DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap(),
         }
     }

@@ -1,0 +1,363 @@
+use crate::domain::decision_engine::{
+    DecisionAnswer, DecisionCallRejected, DecisionCriteria, DecisionEngineUnavailable,
+    DecisionModel, DecisionReply, DecisionRequest, DecisionServer, DecisionState,
+};
+use crate::domain::video::VideoChapter;
+use crate::infrastructure::repositories::decision_repository::DecisionRepository;
+use anyhow::Context;
+use reqwest::StatusCode;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::Duration;
+
+pub const DEFAULT_OPENROUTER_API_URL: &str = "https://openrouter.ai/api/v1";
+const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long connecting may take before OpenRouter counts as unreachable.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How much of an error body that isn't OpenRouter's is kept.
+const ERROR_BODY_CHARS: usize = 300;
+
+/// Never printed: `Debug` shows `OpenRouterApiKey(***)`.
+#[derive(Clone)]
+pub struct OpenRouterApiKey(String);
+
+impl OpenRouterApiKey {
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for OpenRouterApiKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "OpenRouterApiKey(***)")
+    }
+}
+
+/// Where OpenRouter's API is and the key to call it with.
+#[derive(Clone, Debug)]
+pub struct OpenRouterConfig {
+    /// Base URL, e.g. `https://openrouter.ai/api/v1`; `YARRTUBE_OPENROUTER_API_URL`
+    /// overrides it in tests.
+    pub api_url: String,
+    pub api_key: OpenRouterApiKey,
+}
+
+impl OpenRouterConfig {
+    /// The base URL without a trailing slash.
+    fn base_url(&self) -> &str {
+        self.api_url.trim_end_matches('/')
+    }
+}
+
+/// OpenRouter's Decisions API: `GET /models?output_modalities=decisions`
+/// (model list) and `POST /decisions` (one `noul` per question).
+pub struct OpenRouterDecisionsRepository {
+    /// `None` without `YARRTUBE_OPENROUTER_API_KEY`: unavailable.
+    config: Option<OpenRouterConfig>,
+    check_timeout: Duration,
+    call_timeout: Duration,
+}
+
+impl OpenRouterDecisionsRepository {
+    pub fn new(config: Option<OpenRouterConfig>) -> Self {
+        Self {
+            config,
+            check_timeout: CHECK_TIMEOUT,
+            call_timeout: CALL_TIMEOUT,
+        }
+    }
+
+    /// `config` or an unavailable error.
+    fn configured(&self) -> anyhow::Result<&OpenRouterConfig> {
+        self.config.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("YARRTUBE_OPENROUTER_API_KEY isn't set")
+                .context(DecisionEngineUnavailable)
+        })
+    }
+
+    /// The API's model list request.
+    fn models_request(
+        &self,
+        client: &reqwest::blocking::Client,
+        config: &OpenRouterConfig,
+    ) -> reqwest::blocking::RequestBuilder {
+        client
+            .get(format!("{}/models", config.base_url()))
+            .query(&[("output_modalities", "decisions")])
+            .bearer_auth(config.api_key.as_str())
+    }
+
+    /// The decision request body, typed: model, formatted state and the
+    /// questions keyed by category slug.
+    fn decision_body(request: &DecisionRequest) -> DecisionBody<'_> {
+        DecisionBody {
+            model: &request.model,
+            state: state_text(&request.state),
+            questions: request
+                .questions
+                .iter()
+                .map(|question| {
+                    (
+                        question.key.as_str(),
+                        WireQuestion {
+                            kind: "noul",
+                            instructions: &question.instructions,
+                            criteria: question.criteria.as_ref().map(WireCriteria::from),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// A fresh client per call, as for Anthropic.
+    fn client(timeout: Duration) -> anyhow::Result<reqwest::blocking::Client> {
+        Ok(reqwest::blocking::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(timeout)
+            .build()?)
+    }
+
+    /// `error`, tagged `DecisionEngineUnavailable` when it is a connect error
+    /// and `DecisionCallRejected` otherwise.
+    fn send_error(error: reqwest::Error) -> anyhow::Error {
+        let connect = error.is_connect();
+        let error = anyhow::Error::new(error);
+        if connect {
+            error.context(DecisionEngineUnavailable)
+        } else {
+            error.context(DecisionCallRejected)
+        }
+    }
+
+    /// OpenRouter's error message, or the start of a body that isn't one.
+    fn api_error(response: reqwest::blocking::Response) -> anyhow::Result<String> {
+        let body = response.text()?;
+        Ok(serde_json::from_str::<ErrorEnvelope>(&body)
+            .map(|envelope| envelope.error.message().to_string())
+            .unwrap_or_else(|_| body.chars().take(ERROR_BODY_CHARS).collect::<String>()))
+    }
+
+    /// The error a failed decision call maps to.
+    fn call_error(status: StatusCode, message: &str) -> anyhow::Error {
+        let error = anyhow::anyhow!("OpenRouter answered {status}: {message}");
+        match status {
+            StatusCode::PAYMENT_REQUIRED
+            | StatusCode::UNAUTHORIZED
+            | StatusCode::FORBIDDEN
+            | StatusCode::NOT_FOUND => error.context(DecisionEngineUnavailable),
+            StatusCode::BAD_REQUEST if budget_exhausted(message) => {
+                error.context(DecisionEngineUnavailable)
+            }
+            StatusCode::TOO_MANY_REQUESTS if budget_exhausted(message) => {
+                error.context(DecisionEngineUnavailable)
+            }
+            StatusCode::BAD_REQUEST => error.context(DecisionCallRejected),
+            _ => error,
+        }
+    }
+}
+
+impl DecisionRepository for OpenRouterDecisionsRepository {
+    fn find(&self) -> anyhow::Result<DecisionServer> {
+        let config = self.configured()?;
+        let client = Self::client(self.check_timeout)?;
+        let response = self
+            .models_request(&client, config)
+            .send()
+            .map_err(|error| {
+                let error = anyhow::Error::new(error);
+                error.context(DecisionEngineUnavailable)
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            let message = Self::api_error(response)?;
+            return Err(anyhow::anyhow!("OpenRouter answered {status}: {message}")
+                .context(DecisionEngineUnavailable));
+        }
+        let listing: ModelsResponse = response
+            .json()
+            .context("OpenRouter's model list didn't answer as its API does")?;
+        Ok(DecisionServer {
+            models: listing
+                .data
+                .into_iter()
+                .map(|model| DecisionModel {
+                    name: model.id,
+                    display_name: model.name,
+                    context_window: Some(model.context_length),
+                })
+                .collect(),
+        })
+    }
+
+    fn decide(&self, request: &DecisionRequest) -> anyhow::Result<DecisionReply> {
+        let config = self.configured()?;
+        let client = Self::client(self.call_timeout)?;
+        let response = client
+            .post(format!("{}/decisions", config.base_url()))
+            .bearer_auth(config.api_key.as_str())
+            .json(&Self::decision_body(request))
+            .send()
+            .map_err(Self::send_error)?;
+        let status = response.status();
+        if !status.is_success() {
+            let message = Self::api_error(response)?;
+            return Err(Self::call_error(status, &message));
+        }
+        let response: DecisionResponse = response
+            .json()
+            .context("OpenRouter's decision answer wasn't the Decisions API's")
+            .map_err(|error| error.context(DecisionCallRejected))?;
+        Ok(DecisionReply {
+            answers: request
+                .questions
+                .iter()
+                .map(|question| DecisionAnswer {
+                    key: question.key.clone(),
+                    probability: response
+                        .answers
+                        .get(&question.key)
+                        .and_then(DecisionAnswerEntry::probability),
+                })
+                .collect(),
+            input_tokens: response.usage.input_tokens,
+            output_tokens: response.usage.output_tokens,
+            cost_usd: response.usage.cost,
+        })
+    }
+}
+
+/// Whether the body names an account credit or spend-limit problem, which
+/// waiting or the user fixes, unlike a rate limit.
+fn budget_exhausted(message: &str) -> bool {
+    let message = message.to_lowercase();
+    message.contains("credit") || message.contains("spend limit") || message.contains("spend_limit")
+}
+
+/// The decision state as the API reads it.
+fn state_text(state: &DecisionState) -> String {
+    let chapters = state
+        .chapters
+        .iter()
+        .map(VideoChapter::listed)
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "Title: {}\nChannel: {}\nDuration: {} minutes\nChapters:\n{}\nSummary: {}",
+        state.title,
+        state.channel,
+        state.minutes,
+        if chapters.is_empty() {
+            "(none)"
+        } else {
+            &chapters
+        },
+        state.summary,
+    )
+}
+
+#[derive(Serialize)]
+struct DecisionBody<'a> {
+    model: &'a str,
+    state: String,
+    questions: BTreeMap<&'a str, WireQuestion<'a>>,
+}
+
+#[derive(Serialize)]
+struct WireQuestion<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    instructions: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    criteria: Option<WireCriteria<'a>>,
+}
+
+#[derive(Serialize)]
+struct WireCriteria<'a> {
+    #[serde(rename = "true")]
+    belongs: &'a str,
+    #[serde(rename = "false")]
+    does_not_belong: &'a str,
+}
+
+impl<'a> From<&'a DecisionCriteria> for WireCriteria<'a> {
+    fn from(criteria: &'a DecisionCriteria) -> Self {
+        Self {
+            belongs: &criteria.belongs,
+            does_not_belong: &criteria.does_not_belong,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ModelsResponse {
+    data: Vec<ListedModel>,
+}
+
+#[derive(Deserialize)]
+struct ListedModel {
+    id: String,
+    name: String,
+    context_length: u32,
+}
+
+#[derive(Deserialize)]
+struct DecisionResponse {
+    answers: BTreeMap<String, DecisionAnswerEntry>,
+    #[serde(default)]
+    usage: Usage,
+}
+
+#[derive(Deserialize)]
+struct DecisionAnswerEntry {
+    #[serde(rename = "type")]
+    kind: String,
+    noul: Option<f64>,
+}
+
+impl DecisionAnswerEntry {
+    fn probability(&self) -> Option<f64> {
+        let probability = (self.kind == "noul")
+            .then_some(self.noul?)
+            .filter(|p| (0.0..=1.0).contains(p))?;
+        Some(probability)
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct Usage {
+    #[serde(default)]
+    input_tokens: u32,
+    #[serde(default)]
+    output_tokens: u32,
+    #[serde(default)]
+    cost: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ErrorEnvelope {
+    error: ErrorBody,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ErrorBody {
+    Object { message: String },
+    Text(String),
+}
+
+impl ErrorBody {
+    fn message(&self) -> &str {
+        match self {
+            Self::Object { message } => message,
+            Self::Text(text) => text,
+        }
+    }
+}

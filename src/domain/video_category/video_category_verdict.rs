@@ -1,5 +1,6 @@
 use super::CategorizationAnswer;
 use crate::domain::category::CategoryId;
+use crate::domain::preferences::Threshold;
 use crate::domain::shared::ValidationError;
 use crate::domain::video::VideoId;
 use chrono::{DateTime, Utc};
@@ -59,7 +60,7 @@ impl VerdictAuthor {
 
 /// One (video, category) pair's verdict. A pair holds at most one and, while
 /// it does, is never evaluated again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VideoCategoryVerdict {
     pub video_id: VideoId,
     pub category_id: CategoryId,
@@ -67,8 +68,11 @@ pub struct VideoCategoryVerdict {
     pub decided_by: VerdictAuthor,
     /// The model that decided it; AI verdicts only.
     pub model: Option<String>,
-    /// The model's one-sentence reason; AI verdicts only.
+    /// The model's one-sentence reason; chat AI verdicts only.
     pub reason: Option<String>,
+    /// The decision model's probability of belonging, 0..=1; decision
+    /// verdicts only (`reason` stays `None` for them).
+    pub probability: Option<f64>,
     pub decided_at: DateTime<Utc>,
 }
 
@@ -91,6 +95,29 @@ impl VideoCategoryVerdict {
             decided_by: VerdictAuthor::Ai,
             model: Some(model.to_string()),
             reason: Some(answer.reason),
+            probability: None,
+            decided_at: now,
+        }
+    }
+
+    /// Decision verdict: `yes` when `probability >= threshold.value()`,
+    /// else `no`, `reason` `None`.
+    pub fn decided(
+        video_id: VideoId,
+        category_id: CategoryId,
+        probability: f64,
+        threshold: Threshold,
+        model: &str,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            video_id,
+            category_id,
+            verdict: verdict_at(probability, threshold),
+            decided_by: VerdictAuthor::Ai,
+            model: Some(model.to_string()),
+            reason: None,
+            probability: Some(probability),
             decided_at: now,
         }
     }
@@ -109,6 +136,7 @@ impl VideoCategoryVerdict {
             decided_by: VerdictAuthor::Ai,
             model: Some(model.to_string()),
             reason: None,
+            probability: None,
             decided_at: now,
         }
     }
@@ -130,12 +158,33 @@ impl VideoCategoryVerdict {
             decided_by: VerdictAuthor::User,
             model: None,
             reason: None,
+            probability: None,
             decided_at: now,
         }
     }
 
     pub fn is_yes(&self) -> bool {
         self.verdict == Verdict::Yes
+    }
+
+    /// The verdict at `threshold` from the stored probability, keeping
+    /// model, probability and decided_at; unchanged without a probability
+    /// (chat, failed, user).
+    pub fn rescored(&self, threshold: Threshold) -> Self {
+        match self.probability {
+            Some(probability) => Self {
+                verdict: verdict_at(probability, threshold),
+                ..self.clone()
+            },
+            None => self.clone(),
+        }
+    }
+}
+
+fn verdict_at(probability: f64, threshold: Threshold) -> Verdict {
+    match probability >= threshold.value() {
+        true => Verdict::Yes,
+        false => Verdict::No,
     }
 }
 

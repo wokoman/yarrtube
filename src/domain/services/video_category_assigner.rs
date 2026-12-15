@@ -1,5 +1,6 @@
 use crate::domain::category::{Category, CategoryId, CategoryMember};
 use crate::domain::event::DomainEvent;
+use crate::domain::preferences::Threshold;
 use crate::domain::video::VideoId;
 use crate::domain::video_category::{
     VideoCategories, VideoCategoriesChanged, VideoCategoryVerdict,
@@ -94,6 +95,10 @@ pub trait VideoCategoryAssignerApi: Send + Sync {
     /// Under the lock: sets each of `video_ids` to its source's categories
     /// plus its yes verdicts, announcing the changed ones in one event.
     fn recompute(&self, video_ids: &[VideoId]) -> anyhow::Result<()>;
+    /// Re-scores every stored decision verdict at `threshold`, saves the ones
+    /// whose yes/no changed and updates the membership of every changed video;
+    /// no API calls.
+    fn rescore_decision_verdicts(&self, threshold: Threshold) -> anyhow::Result<()>;
 }
 
 impl VideoCategoryAssignerApi for VideoCategoryAssigner {
@@ -164,9 +169,49 @@ impl VideoCategoryAssignerApi for VideoCategoryAssigner {
         let desired = self.desired_for_videos(video_ids, &categories)?;
         self.save_and_announce(desired)
     }
+
+    fn rescore_decision_verdicts(&self, threshold: Threshold) -> anyhow::Result<()> {
+        let _guard = self.lock();
+        let (changed, video_ids) = self.rescore_verdicts(threshold)?;
+        if changed.is_empty() {
+            return Ok(());
+        }
+        changed
+            .iter()
+            .try_for_each(|verdict| self.video_category_verdict_repository.save(verdict))?;
+        let categories = self.category_repository.list()?;
+        let desired = self.desired_for_videos(&video_ids, &categories)?;
+        self.save_and_announce(desired)
+    }
 }
 
 impl VideoCategoryAssigner {
+    /// The verdicts whose yes/no changed at `threshold`, and the distinct
+    /// videos holding them.
+    fn rescore_verdicts(
+        &self,
+        threshold: Threshold,
+    ) -> anyhow::Result<(Vec<VideoCategoryVerdict>, Vec<VideoId>)> {
+        let rescored = self
+            .video_category_verdict_repository
+            .find_with_probability()?
+            .into_iter()
+            .map(|verdict| {
+                let changed = verdict.rescored(threshold);
+                (verdict, changed)
+            })
+            .filter(|(before, after)| before.verdict != after.verdict)
+            .map(|(_, after)| after)
+            .collect::<Vec<_>>();
+        let video_ids = rescored.iter().fold(Vec::new(), |mut videos, verdict| {
+            if !videos.contains(&verdict.video_id) {
+                videos.push(verdict.video_id.clone());
+            }
+            videos
+        });
+        Ok((rescored, video_ids))
+    }
+
     /// The current members of `category_id` in `categories`.
     fn members_of(category_id: &CategoryId, categories: &[Category]) -> Vec<CategoryMember> {
         categories

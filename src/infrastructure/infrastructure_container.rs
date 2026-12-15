@@ -2,6 +2,7 @@ use crate::infrastructure::client::ytdlp_updater::{RealYtdlpUpdater, YtdlpUpdate
 use crate::infrastructure::repositories::anthropic_llm_server_repository::{
     AnthropicConfig, AnthropicLlmServerRepository,
 };
+use crate::infrastructure::repositories::decision_repository::DecisionRepository;
 use crate::infrastructure::repositories::filesystem_channel_avatar_repository::{
     ChannelAvatarRepository, FilesystemChannelAvatarRepository,
 };
@@ -18,6 +19,9 @@ use crate::infrastructure::repositories::llm_server_repository::{
     LlmServerRepository, RoutingLlmServerRepository,
 };
 use crate::infrastructure::repositories::ollama_llm_server_repository::OllamaLlmServerRepository;
+use crate::infrastructure::repositories::openrouter_decisions_repository::{
+    OpenRouterConfig, OpenRouterDecisionsRepository,
+};
 use crate::infrastructure::repositories::sqlite_category_playlist_repository::{
     CategoryPlaylistRepository, SqliteCategoryPlaylistRepository,
 };
@@ -137,6 +141,8 @@ pub struct InfrastructureSettings {
     pub ytdlp_path: PathBuf,
     /// `None` without an Anthropic key: Anthropic is unavailable.
     pub anthropic: Option<AnthropicConfig>,
+    /// `None` without an OpenRouter key: decision models are unavailable.
+    pub openrouter: Option<OpenRouterConfig>,
 }
 
 /// One production instance of every port implementation, shared by every
@@ -167,8 +173,11 @@ pub struct InfrastructureContainer {
     pub category_playlist_repository: Arc<dyn CategoryPlaylistRepository>,
     pub preferences_repository: Arc<dyn PreferencesRepository>,
     pub llm_server_repository: Arc<dyn LlmServerRepository>,
+    pub decision_repository: Arc<dyn DecisionRepository>,
     /// Whether the daemon has an Anthropic key.
     pub anthropic_available: bool,
+    /// Whether the daemon has an OpenRouter key.
+    pub openrouter_available: bool,
     pub task_repository: Arc<dyn TaskRepository>,
     pub event_publisher: Arc<dyn EventPublisher>,
     pub event_repository: Arc<dyn EventRepository>,
@@ -205,6 +214,9 @@ impl InfrastructureContainer {
         // itself) plus a read connection that, being distinct, reads
         // concurrently with an in-progress write under WAL.
         let db = sqlite_connection::Database::open(db_path)?;
+        let openrouter_available = settings.openrouter.is_some();
+        let decision_repository: Arc<dyn DecisionRepository> =
+            Arc::new(OpenRouterDecisionsRepository::new(settings.openrouter));
         let video_file_repository: Arc<dyn VideoFileRepository> =
             Arc::new(FilesystemVideoFileRepository);
         let staging_area = Arc::new(StagingArea::new(
@@ -243,6 +255,8 @@ impl InfrastructureContainer {
                 OllamaLlmServerRepository::new(),
                 settings.anthropic.map(AnthropicLlmServerRepository::new),
             )),
+            decision_repository,
+            openrouter_available,
             task_repository: Arc::new(SqliteTaskRepository::new(db.clone(), clock.clone())),
             event_publisher: Arc::new(SqliteEventPublisher::new(db.clone(), clock.clone())),
             event_repository: Arc::new(SqliteEventRepository::new(db.clone(), clock.clone())),

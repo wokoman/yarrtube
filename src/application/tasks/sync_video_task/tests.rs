@@ -31,6 +31,7 @@ use crate::domain::video_category::{
     Verdict, VerdictAuthor, VideoCategories, VideoCategoriesChanged, VideoCategoryVerdict,
 };
 use crate::domain::video_metadata::VideoMetadata;
+use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
 use crate::infrastructure::repositories::filesystem_video_file_repository::FakeVideoFileRepository;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
 use crate::infrastructure::repositories::sqlite_category_repository::{
@@ -3521,6 +3522,7 @@ fn ai_verdict(video: &Video, category: &Category, verdict: Verdict) -> VideoCate
         verdict,
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
+        probability: None,
         reason: Some("A Sicilian game.".to_string()),
         decided_at: fixed_timestamp(),
     }
@@ -3714,6 +3716,7 @@ fn video_categorizer(database: Database) -> Arc<VideoCategorizer> {
         Arc::new(FixedClock(fixed_timestamp())),
         Arc::new(SqliteVideoRepository::new(database.clone())),
         categorization_resetter(database),
+        Arc::new(FakeDecisionRepository::new(vec![])),
     ))
 }
 

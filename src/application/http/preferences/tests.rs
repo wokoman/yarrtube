@@ -51,6 +51,7 @@ async fn it_should_return_the_defaults_if_nothing_saved() {
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
         false,
+        false,
     );
 
     let response = get(preferences_searcher).await;
@@ -73,6 +74,7 @@ async fn it_should_return_an_auto_context_length_from_the_categories_with_a_prom
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         category_repository,
+        false,
         false,
     );
 
@@ -100,6 +102,7 @@ async fn it_should_return_4096_for_auto_with_few_categories() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         category_repository,
+        false,
         false,
     );
 
@@ -206,6 +209,7 @@ async fn it_should_return_the_ai_defaults_if_nothing_saved() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
         false,
     );
 
@@ -358,6 +362,8 @@ async fn it_should_reset_failed_verdicts_when_the_categorization_model_changes()
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
+            false,
             false,
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -429,6 +435,8 @@ async fn it_should_reset_failed_verdicts_when_the_categorization_generation_sett
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
+            false,
             false,
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -510,6 +518,8 @@ async fn it_should_keep_failed_verdicts_when_the_same_settings_are_saved() {
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
+            false,
             false,
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -539,6 +549,8 @@ async fn it_should_keep_failed_verdicts_when_the_shipped_categorization_prompt_i
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        false,
         false,
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -563,6 +575,7 @@ async fn it_should_return_the_categorization_defaults_if_nothing_saved() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
         false,
     );
 
@@ -589,6 +602,7 @@ async fn it_should_ship_the_categorization_prompt_v2_batch() {
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
         false,
+        false,
     );
 
     let response = get(preferences_searcher).await;
@@ -612,6 +626,7 @@ async fn it_should_return_the_categorization_generation_defaults_if_nothing_save
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
         false,
     );
 
@@ -1300,6 +1315,7 @@ async fn it_should_return_saved_preferences() {
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
         false,
+        false,
     );
 
     let response = get(preferences_searcher).await;
@@ -1320,6 +1336,7 @@ async fn it_should_read_the_anthropic_defaults_and_availability() {
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         true,
+        false,
     );
 
     let response = get(preferences_searcher).await;
@@ -1358,7 +1375,9 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         true,
+        false,
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1469,7 +1488,9 @@ async fn it_should_enable_ai_on_anthropic_without_an_ollama_url() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         true,
+        false,
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1550,7 +1571,9 @@ async fn it_should_reset_failed_summaries_when_the_provider_changes() {
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             true,
+            false,
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -1617,7 +1640,9 @@ async fn it_should_reset_failed_verdicts_when_the_anthropic_categorization_effor
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             true,
+            false,
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -1672,6 +1697,7 @@ async fn it_should_read_the_plex_playlist_preferences_as_their_defaults() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
         false,
     );
 
@@ -1757,6 +1783,8 @@ async fn it_should_request_a_label_sync_now_when_a_playlist_preference_changes()
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        false,
         false,
         Some(label_syncer(&db, task_repository.clone())),
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1796,6 +1824,8 @@ async fn it_should_not_request_a_label_sync_when_a_playlist_preference_is_saved_
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        false,
         false,
         Some(label_syncer(&db, task_repository.clone())),
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1831,6 +1861,8 @@ async fn it_should_save_a_playlist_preference_without_plex_configured() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        false,
         false,
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1868,6 +1900,7 @@ async fn it_should_read_home_show_new_for_you_as_true_by_default() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
         false,
     );
 
@@ -1913,6 +1946,7 @@ async fn it_should_read_the_tagging_defaults() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
+        false,
         false,
     );
 
@@ -2209,6 +2243,8 @@ fn any_preferences_updater() -> PreferencesUpdater {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(database())),
         categorization_resetter(database()),
+        test_support::video_category_assigner(database()),
+        false,
         false,
         None,
         test_support::tag_backfiller(database(), fixed_timestamp()),
@@ -2227,6 +2263,8 @@ fn preferences_updater(
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        false,
         false,
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2318,6 +2356,7 @@ fn verdict(category: &str, verdict: Verdict) -> VideoCategoryVerdict {
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
         reason: None,
+        probability: None,
         decided_at: fixed_timestamp(),
     }
 }
@@ -2362,6 +2401,7 @@ fn all_on_response() -> PreferencesResponse {
             preferences: Preferences::default(),
             categorization_context_length: ContextLength::auto(0),
             anthropic_available: false,
+            openrouter_available: false,
         })
     }
 }

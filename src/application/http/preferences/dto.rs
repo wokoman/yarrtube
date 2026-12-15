@@ -39,6 +39,8 @@ pub struct UpdatePreferencesRequest {
     #[serde(default)]
     pub categorization_enabled: Option<bool>,
     #[serde(default)]
+    pub categorization_engine: Option<String>,
+    #[serde(default)]
     pub categorization_model: Option<String>,
     /// Left out keeps the length, `null` goes back to Auto.
     #[serde(default, deserialize_with = "present")]
@@ -50,6 +52,11 @@ pub struct UpdatePreferencesRequest {
     /// Left out keeps the prompt, `null` goes back to the shipped one.
     #[serde(default, deserialize_with = "present")]
     pub categorization_prompt: Option<Option<String>>,
+    /// Left out keeps the model, `null` clears it.
+    #[serde(default, deserialize_with = "present")]
+    pub openrouter_categorization_model: Option<Option<String>>,
+    #[serde(default)]
+    pub openrouter_categorization_threshold: Option<f64>,
     #[serde(default)]
     pub ai_provider: Option<String>,
     #[serde(default)]
@@ -97,6 +104,7 @@ pub struct PreferencesResponse {
     pub summaries_prompt: String,
     pub summaries_prompt_is_default: bool,
     pub categorization_enabled: bool,
+    pub categorization_engine: String,
     pub categorization_model: String,
     pub categorization_context_length: u32,
     pub categorization_context_length_is_auto: bool,
@@ -104,6 +112,9 @@ pub struct PreferencesResponse {
     pub categorization_thinking: bool,
     pub categorization_prompt: String,
     pub categorization_prompt_is_default: bool,
+    pub openrouter_available: bool,
+    pub openrouter_categorization_model: Option<String>,
+    pub openrouter_categorization_threshold: f64,
     pub ai_provider: String,
     /// Read-only: whether the daemon has an Anthropic key.
     pub anthropic_available: bool,
@@ -123,7 +134,12 @@ pub struct PreferencesResponse {
 
 impl From<ResolvedPreferences> for PreferencesResponse {
     fn from(resolved: ResolvedPreferences) -> Self {
-        let preferences = resolved.preferences;
+        let ResolvedPreferences {
+            preferences,
+            categorization_context_length,
+            anthropic_available,
+            openrouter_available,
+        } = resolved;
         let summaries = &preferences.summaries;
         let categorization = &preferences.categorization;
         let anthropic = &preferences.anthropic;
@@ -145,15 +161,26 @@ impl From<ResolvedPreferences> for PreferencesResponse {
             summaries_prompt: summaries.effective_prompt().as_str().to_string(),
             summaries_prompt_is_default: summaries.prompt.is_none(),
             categorization_enabled: categorization.enabled,
+            categorization_engine: preferences.categorization_engine.as_str().to_string(),
             categorization_model: categorization.model.as_str().to_string(),
-            categorization_context_length: resolved.categorization_context_length.value(),
+            categorization_context_length: categorization_context_length.value(),
             categorization_context_length_is_auto: categorization.context_length.is_none(),
             categorization_temperature: categorization.temperature.value(),
             categorization_thinking: categorization.thinking,
             categorization_prompt: categorization.effective_prompt().as_str().to_string(),
             categorization_prompt_is_default: categorization.prompt.is_none(),
+            openrouter_available,
+            openrouter_categorization_model: preferences
+                .openrouter
+                .categorization_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openrouter_categorization_threshold: preferences
+                .openrouter
+                .categorization_threshold
+                .value(),
             ai_provider: preferences.ai_provider.as_str().to_string(),
-            anthropic_available: resolved.anthropic_available,
+            anthropic_available,
             anthropic_summaries_model: anthropic.summaries_model.as_str().to_string(),
             anthropic_summaries_effort: anthropic.summaries_effort.as_str().to_string(),
             anthropic_categorization_model: anthropic.categorization_model.as_str().to_string(),

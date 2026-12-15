@@ -3,7 +3,7 @@ use crate::domain::preferences::{
 };
 use crate::domain::services::{
     CategorizationResetter, CategorizationResetterApi, PlexLabelSyncer, PlexLabelSyncerApi,
-    TagBackfiller, TagBackfillerApi,
+    TagBackfiller, TagBackfillerApi, VideoCategoryAssigner, VideoCategoryAssignerApi,
 };
 use crate::infrastructure::repositories::sqlite_category_repository::CategoryRepository;
 use crate::infrastructure::repositories::sqlite_preferences_repository::PreferencesRepository;
@@ -19,11 +19,13 @@ pub struct PreferencesUpdater {
     repository: Arc<dyn PreferencesRepository>,
     video_repository: Arc<dyn VideoRepository>,
     categorization_resetter: CategorizationResetter,
+    video_category_assigner: VideoCategoryAssigner,
     clock: Arc<dyn Clock>,
     video_category_verdict_repository: Arc<dyn VideoCategoryVerdictRepository>,
     category_lock: Arc<CategoryLock>,
     category_repository: Arc<dyn CategoryRepository>,
     anthropic_available: bool,
+    openrouter_available: bool,
     plex_label_syncer: Option<PlexLabelSyncer>,
     tag_backfiller: TagBackfiller,
 }
@@ -38,19 +40,23 @@ impl PreferencesUpdater {
         category_lock: Arc<CategoryLock>,
         category_repository: Arc<dyn CategoryRepository>,
         categorization_resetter: CategorizationResetter,
+        video_category_assigner: VideoCategoryAssigner,
         anthropic_available: bool,
+        openrouter_available: bool,
         plex_label_syncer: Option<PlexLabelSyncer>,
         tag_backfiller: TagBackfiller,
     ) -> Self {
         Self {
             repository,
             categorization_resetter,
+            video_category_assigner,
             video_repository,
             clock,
             video_category_verdict_repository,
             category_lock,
             category_repository,
             anthropic_available,
+            openrouter_available,
             plex_label_syncer,
             tag_backfiller,
         }
@@ -80,7 +86,7 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
         let stored = self.stored()?;
         let updated = stored
             .clone()
-            .apply(change, self.anthropic_available)
+            .apply(change, self.anthropic_available, self.openrouter_available)
             .map_err(UpdatePreferencesError::Invalid)?;
         self.repository
             .save(&updated)
@@ -90,8 +96,15 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
                 .reset_failed_summaries(self.clock.now())
                 .map_err(UpdatePreferencesError::Repository)?;
         }
+        let threshold_changed = stored.openrouter.categorization_threshold
+            != updated.openrouter.categorization_threshold;
         if stored.changes_categorization(&updated) {
             self.reset_failed_categorizations()?;
+        }
+        if threshold_changed {
+            self.video_category_assigner
+                .rescore_decision_verdicts(updated.openrouter.categorization_threshold)
+                .map_err(UpdatePreferencesError::Repository)?;
         }
         if stored.changes_tagging(&updated) {
             self.video_repository
@@ -125,6 +138,7 @@ impl PreferencesUpdater {
             preferences,
             &categories,
             self.anthropic_available,
+            self.openrouter_available,
         ))
     }
 

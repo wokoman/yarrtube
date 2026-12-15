@@ -1,5 +1,8 @@
 use super::CategorizationCall;
 use crate::domain::category::Category;
+use crate::domain::decision_engine::{
+    DecisionCriteria, DecisionQuestion, DecisionRequest, DecisionState,
+};
 use crate::domain::llm_server::{LlmChat, MIN_CHAT_TIMEOUT};
 use crate::domain::preferences::ContextLength;
 use crate::domain::video::{Video, VideoChapter};
@@ -108,6 +111,46 @@ impl CategorizationQuestion {
             .collect()
     }
 
+    /// State plus one `noul` question per category: rules from `call.prompt`
+    /// (after a `Rules:` line, else the whole prompt) + description in
+    /// `instructions`, `Belongs:` / `Does not belong:` lines in `criteria`.
+    pub fn decision_request(&self, call: &CategorizationCall) -> DecisionRequest {
+        let prompt = call.prompt.as_str();
+        let (rules, has_rules_heading) = match prompt.split_once("Rules:") {
+            Some((_, rules)) => (rules.trim(), true),
+            None => (prompt.trim(), false),
+        };
+        let mut used_keys: Vec<String> = Vec::new();
+        let questions = self
+            .categories
+            .iter()
+            .map(|category| {
+                let key = unique_key(&slug(category.name.as_str()), &mut used_keys);
+                let question = decision_question(
+                    category.name.as_str(),
+                    category
+                        .ai_prompt
+                        .as_ref()
+                        .map_or("", |prompt| prompt.as_str()),
+                    rules,
+                    has_rules_heading,
+                );
+                DecisionQuestion { key, ..question }
+            })
+            .collect();
+        DecisionRequest {
+            model: call.model.clone(),
+            state: DecisionState {
+                title: self.title.clone(),
+                channel: self.source_name.clone(),
+                minutes: self.minutes,
+                chapters: self.chapters.clone(),
+                summary: self.summary.clone(),
+            },
+            questions,
+        }
+    }
+
     /// The answer's JSON schema, sent as Ollama's `format`: a
     /// `CategorizationAnswer` under each category's name, all required.
     fn answer_schema(&self) -> serde_json::Value {
@@ -164,6 +207,107 @@ impl CategorizationQuestion {
                 .join("\n"),
         }
     }
+}
+
+/// A category prompt as a `noul` question: the description and shared rules
+/// ask, the Belongs / Does not belong lines as the true / false criteria.
+fn decision_question(
+    name: &str,
+    prompt: &str,
+    rules: &str,
+    has_rules_heading: bool,
+) -> DecisionQuestion {
+    let ask = format!("Does this YouTube video belong in the category \"{name}\"?");
+    let rules_block = match has_rules_heading {
+        true => format!("Rules:\n{rules}"),
+        false => rules.to_string(),
+    };
+    let (criteria, details) = match belongs_criteria(prompt) {
+        Some((description, belongs, does_not_belong)) => (
+            Some(DecisionCriteria {
+                belongs: belongs.to_string(),
+                does_not_belong: does_not_belong.to_string(),
+            }),
+            match description.is_empty() {
+                true => rules_block,
+                false => format!("{description}\n\n{rules_block}"),
+            },
+        ),
+        None => (None, format!("{rules_block}\n\n{prompt}")),
+    };
+    DecisionQuestion {
+        key: String::new(),
+        instructions: match details.is_empty() {
+            true => ask,
+            false => format!("{ask}\n\n{details}"),
+        },
+        criteria,
+    }
+}
+
+/// The description before `Belongs:` and the `Belongs:` / `Does not belong:`
+/// texts, when the prompt has both lines non-empty.
+fn belongs_criteria(prompt: &str) -> Option<(&str, &str, &str)> {
+    let (description, after_belongs) = match prompt.split_once("\nBelongs:") {
+        Some((description, rest)) => (description.trim(), rest),
+        None => ("", prompt.strip_prefix("Belongs:")?),
+    };
+    let (belongs, does_not_belong) = after_belongs.split_once("\nDoes not belong:")?;
+    let belongs = belongs.trim();
+    let does_not_belong = does_not_belong.trim();
+    (!belongs.is_empty() && !does_not_belong.is_empty()).then_some((
+        description,
+        belongs,
+        does_not_belong,
+    ))
+}
+
+/// A category name as a question key: lowercase ASCII letters and digits
+/// joined by underscores, at most 64 characters.
+fn slug(name: &str) -> String {
+    let mut slug = String::new();
+    let mut separator = false;
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+            separator = false;
+        } else if !slug.is_empty() && !separator {
+            slug.push('_');
+            separator = true;
+        }
+    }
+    while slug.ends_with('_') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug.push_str("category");
+    }
+    slug.truncate(64);
+    slug
+}
+
+/// `key`, suffixed `_2`, `_3`… when a previous question already took it.
+fn unique_key(key: &str, used: &mut Vec<String>) -> String {
+    if !used.contains(&key.to_string()) {
+        used.push(key.to_string());
+        return key.to_string();
+    }
+    let suffix = (2..)
+        .map(|n| format!("_{n}"))
+        .find(|suffix| {
+            let candidate = with_suffix(key, suffix);
+            !used.contains(&candidate)
+        })
+        .expect("an unused suffix exists");
+    let candidate = with_suffix(key, &suffix);
+    used.push(candidate.clone());
+    candidate
+}
+
+fn with_suffix(key: &str, suffix: &str) -> String {
+    let keep = 64usize.saturating_sub(suffix.len());
+    let prefix = key[..key.len().min(keep)].trim_end_matches('_');
+    format!("{prefix}{suffix}")
 }
 
 /// The model's usable answer to a `CategorizationQuestion`.

@@ -16,6 +16,7 @@ import type {
   PlaylistPreview,
   AnthropicServer,
   OllamaServer,
+  OpenRouterServer,
   PlexStatus,
   PlexSyncKind,
   Preferences,
@@ -118,6 +119,11 @@ export function fetchOllama(url: string): Promise<OllamaServer> {
 /** Checks Anthropic with the daemon's key and lists the models it can use. */
 export function fetchAnthropic(): Promise<AnthropicServer> {
   return request('/llm/anthropic')
+}
+
+/** Lists OpenRouter's decision models with the daemon's key. */
+export function fetchOpenRouter(): Promise<OpenRouterServer> {
+  return request('/llm/openrouter')
 }
 
 /**

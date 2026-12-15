@@ -1,4 +1,4 @@
-import type { AiProvider, Effort, Preferences, PreferencesPatch } from '@/api/types'
+import type { AiProvider, CategorizationEngine, Effort, Preferences, PreferencesPatch } from '@/api/types'
 
 /** The AI page's editable fields, as typed (numbers as text). */
 export interface AiSettingsForm {
@@ -12,6 +12,9 @@ export interface AiSettingsForm {
   summaries_thinking: boolean
   summaries_prompt: string
   categorization_enabled: boolean
+  categorization_engine: CategorizationEngine
+  openrouter_categorization_model: string
+  openrouter_categorization_threshold: string
   categorization_model: string
   categorization_context_length: string
   /** Auto: the daemon sizes the context from the categories. */
@@ -43,6 +46,9 @@ export function formFrom(preferences: Preferences): AiSettingsForm {
     summaries_thinking: preferences.summaries_thinking,
     summaries_prompt: preferences.summaries_prompt,
     categorization_enabled: preferences.categorization_enabled,
+    categorization_engine: preferences.categorization_engine,
+    openrouter_categorization_model: preferences.openrouter_categorization_model ?? '',
+    openrouter_categorization_threshold: String(preferences.openrouter_categorization_threshold),
     categorization_model: preferences.categorization_model,
     categorization_context_length: String(preferences.categorization_context_length),
     categorization_context_length_auto: preferences.categorization_context_length_is_auto,
@@ -91,6 +97,12 @@ export function changedFields(
     summaries_thinking: summariesThinking ? form.summaries_thinking : saved.summaries_thinking,
     summaries_prompt: form.summaries_prompt,
     categorization_enabled: form.categorization_enabled,
+    categorization_engine: form.categorization_engine,
+    openrouter_categorization_model:
+      form.openrouter_categorization_model === ''
+        ? null
+        : form.openrouter_categorization_model,
+    openrouter_categorization_threshold: toNumber(form.openrouter_categorization_threshold),
     categorization_model: form.categorization_model,
     categorization_temperature: toNumber(form.categorization_temperature),
     categorization_thinking: categorizationThinking
@@ -107,7 +119,10 @@ export function changedFields(
     anthropic_tagging_model: form.anthropic_tagging_model,
     anthropic_tagging_effort: form.anthropic_tagging_effort,
   }
-  const before: PreferencesPatch = { ...saved, ollama_url: saved.ollama_url ?? '' }
+  const before: PreferencesPatch = {
+    ...saved,
+    ollama_url: saved.ollama_url ?? '',
+  }
   const changed: PreferencesPatch = Object.fromEntries(
     Object.entries(current).filter(
       ([key, value]) => !Object.is(value, before[key as keyof PreferencesPatch]),
@@ -142,6 +157,7 @@ export function hasInvalidNumber(patch: PreferencesPatch): boolean {
     patch.summaries_temperature,
     patch.categorization_context_length,
     patch.categorization_temperature,
+    patch.openrouter_categorization_threshold,
     patch.tagging_context_length,
   ].some((value) => Number.isNaN(value))
 }

@@ -9,6 +9,7 @@ pub struct PreferencesSearcher {
     repository: Arc<dyn PreferencesRepository>,
     category_repository: Arc<dyn CategoryRepository>,
     anthropic_available: bool,
+    openrouter_available: bool,
 }
 
 impl PreferencesSearcher {
@@ -16,11 +17,13 @@ impl PreferencesSearcher {
         repository: Arc<dyn PreferencesRepository>,
         category_repository: Arc<dyn CategoryRepository>,
         anthropic_available: bool,
+        openrouter_available: bool,
     ) -> Self {
         Self {
             repository,
             category_repository,
             anthropic_available,
+            openrouter_available,
         }
     }
 }
@@ -57,6 +60,7 @@ impl PreferencesSearcher {
             preferences,
             &categories,
             self.anthropic_available,
+            self.openrouter_available,
         ))
     }
 }

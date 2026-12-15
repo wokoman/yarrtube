@@ -3596,6 +3596,7 @@ fn yes_verdict(video: &Video, category: &Category) -> VideoCategoryVerdict {
         verdict: Verdict::Yes,
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
+        probability: None,
         reason: Some("It fits.".to_string()),
         decided_at: fixed_timestamp(),
     }

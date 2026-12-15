@@ -23,6 +23,7 @@ use crate::domain::video_category::{
     Verdict, VerdictAuthor, VideoCategories, VideoCategoriesChanged, VideoCategoryVerdict,
 };
 use crate::domain::video_summary::{SummaryText, VideoSummary};
+use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
 use crate::infrastructure::repositories::llm_server_repository::{
     FakeLlmServerRepository, unreachable_error,
 };
@@ -980,6 +981,7 @@ fn it_should_not_keep_a_verdict_for_a_video_removed_while_it_was_stored() {
             Arc::new(FixedClock(later())),
             Arc::new(SqliteVideoRepository::new(db.database())),
             categorization_resetter(&db),
+            Arc::new(FakeDecisionRepository::new(vec![])),
         )),
     );
 
@@ -2556,6 +2558,7 @@ fn categorize_video_task(
             Arc::new(FixedClock(later())),
             Arc::new(SqliteVideoRepository::new(db.database())),
             categorization_resetter(db),
+            Arc::new(FakeDecisionRepository::new(vec![])),
         )),
     )
 }
@@ -2743,6 +2746,7 @@ fn ai_verdict(
         verdict,
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
+        probability: None,
         reason: Some(reason.to_string()),
         decided_at: later(),
     }

@@ -757,6 +757,7 @@ fn it_should_delete_a_removed_playlist_videos_verdicts() {
             verdict: Verdict::Yes,
             decided_by: VerdictAuthor::Ai,
             model: Some("qwen3:4b".to_string()),
+            probability: None,
             reason: Some("A Sicilian game.".to_string()),
             decided_at: fixed_timestamp(),
         })

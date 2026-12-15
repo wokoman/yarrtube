@@ -1407,6 +1407,7 @@ async fn it_should_delete_the_verdicts_of_a_deleted_channels_videos() {
             verdict: Verdict::Yes,
             decided_by: VerdictAuthor::Ai,
             model: Some("qwen3:4b".to_string()),
+            probability: None,
             reason: Some("A chess game.".to_string()),
             decided_at: fixed_timestamp(),
         })

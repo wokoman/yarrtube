@@ -9,16 +9,19 @@ pub struct ResolvedPreferences {
     pub categorization_context_length: ContextLength,
     /// Whether the daemon has an Anthropic key.
     pub anthropic_available: bool,
+    /// Whether the daemon has an OpenRouter key.
+    pub openrouter_available: bool,
 }
 
 impl ResolvedPreferences {
     /// `preferences` with the categorization context length Auto sizes from
     /// the categories with an AI prompt among `categories`, read alongside
-    /// whether Anthropic is available.
+    /// whether Anthropic and OpenRouter are available.
     pub fn new(
         preferences: Preferences,
         categories: &[Category],
         anthropic_available: bool,
+        openrouter_available: bool,
     ) -> Self {
         let prompted = categories
             .iter()
@@ -30,6 +33,7 @@ impl ResolvedPreferences {
                 .effective_context_length(prompted),
             preferences,
             anthropic_available,
+            openrouter_available,
         }
     }
 }

@@ -1,9 +1,9 @@
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationModel, CategorizationPrompt,
-    CategorizationSettings, ContextLength, PlaylistOrder, PlaylistWatched, PlexPlaylistSettings,
-    Preferences, SummaryModel, SummaryPrompt, SummarySettings, TaggingModel, TaggingSettings,
-    Temperature, Theme,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel, CategorizationPrompt,
+    CategorizationSettings, ContextLength, OpenRouterSettings, PlaylistOrder, PlaylistWatched,
+    PlexPlaylistSettings, Preferences, SummaryModel, SummaryPrompt, SummarySettings, TaggingModel,
+    TaggingSettings, Temperature, Theme, Threshold,
 };
 use crate::infrastructure::shared::sqlite_connection::Database;
 use anyhow::Context;
@@ -84,12 +84,16 @@ struct StoredPreferences {
     /// Only once the user saved one: missing reads as the shipped prompt.
     summaries_prompt: Option<String>,
     categorization_enabled: Option<bool>,
+    categorization_engine: Option<String>,
     categorization_model: Option<String>,
     categorization_context_length: Option<i64>,
     categorization_temperature: Option<f64>,
     categorization_thinking: Option<bool>,
     /// Only once the user saved one: missing reads as the shipped prompt.
     categorization_prompt: Option<String>,
+    /// Only once the user picked one: missing reads as no decision model.
+    openrouter_categorization_model: Option<String>,
+    openrouter_categorization_threshold: Option<f64>,
     ai_provider: Option<String>,
     anthropic_summaries_model: Option<String>,
     anthropic_summaries_effort: Option<String>,
@@ -128,6 +132,7 @@ impl From<&Preferences> for StoredPreferences {
                 .as_ref()
                 .map(|prompt| prompt.as_str().to_string()),
             categorization_enabled: Some(preferences.categorization.enabled),
+            categorization_engine: Some(preferences.categorization_engine.as_str().to_string()),
             categorization_model: Some(preferences.categorization.model.as_str().to_string()),
             categorization_context_length: preferences
                 .categorization
@@ -140,6 +145,14 @@ impl From<&Preferences> for StoredPreferences {
                 .prompt
                 .as_ref()
                 .map(|prompt| prompt.as_str().to_string()),
+            openrouter_categorization_model: preferences
+                .openrouter
+                .categorization_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openrouter_categorization_threshold: Some(
+                preferences.openrouter.categorization_threshold.value(),
+            ),
             ai_provider: Some(preferences.ai_provider.as_str().to_string()),
             anthropic_summaries_model: Some(
                 preferences.anthropic.summaries_model.as_str().to_string(),
@@ -251,6 +264,19 @@ impl From<StoredPreferences> for Preferences {
                 prompt: stored
                     .categorization_prompt
                     .map(CategorizationPrompt::from_stored),
+            },
+            categorization_engine: stored
+                .categorization_engine
+                .and_then(|engine| CategorizationEngine::new(&engine).ok())
+                .unwrap_or(defaults.categorization_engine),
+            openrouter: OpenRouterSettings {
+                categorization_model: stored
+                    .openrouter_categorization_model
+                    .and_then(|model| CategorizationModel::new(model).ok()),
+                categorization_threshold: stored
+                    .openrouter_categorization_threshold
+                    .and_then(|threshold| Threshold::new(threshold).ok())
+                    .unwrap_or(defaults.openrouter.categorization_threshold),
             },
             ai_provider: stored
                 .ai_provider

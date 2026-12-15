@@ -17,6 +17,7 @@ import {
   fetchHomeVideos,
   fetchAnthropic,
   fetchOllama,
+  fetchOpenRouter,
   searchVideos,
   fetchPlaylists,
   fetchPreferences,
@@ -56,6 +57,7 @@ import type {
   HomeVideos,
   AnthropicServer,
   OllamaServer,
+  OpenRouterServer,
   VideoSearchResults,
   PlaylistListItem,
   PlaylistPreview,
@@ -111,6 +113,7 @@ export const queryKeys = {
   homeMetrics: ['home-metrics'] as const,
   ollama: (url: string) => ['ollama', url] as const,
   anthropic: ['anthropic'] as const,
+  openrouter: ['openrouter'] as const,
   // Outside the `['playlists']` and `['channels']` prefixes so refetching the
   // library leaves them be.
   playlistPreview: (value: string) => ['playlist-preview', value] as const,
@@ -764,4 +767,20 @@ export function useCheckAnthropic(): () => Promise<AnthropicServer> {
     queryClient.setQueryData(queryKeys.anthropic, server)
     return server
   }, [queryClient])
+}
+
+/**
+ * OpenRouter's decision models (empty while `enabled` is false), checked
+ * once: a failed check isn't retried, the user picks the model in a text
+ * field instead.
+ */
+export function useOpenRouter(enabled: boolean): UseQueryResult<OpenRouterServer, Error> {
+  return useQuery({
+    queryKey: queryKeys.openrouter,
+    queryFn: fetchOpenRouter,
+    enabled,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
 }
