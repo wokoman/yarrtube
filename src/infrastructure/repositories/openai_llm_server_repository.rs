@@ -25,6 +25,7 @@ pub struct OpenAiConfig {
 #[derive(Clone)]
 pub struct OpenAiApiKey(String);
 
+#[allow(dead_code)]
 impl OpenAiApiKey {
     pub fn new(value: String) -> Self {
         Self(value)
