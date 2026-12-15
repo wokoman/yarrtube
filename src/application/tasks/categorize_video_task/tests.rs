@@ -16,6 +16,7 @@ use crate::domain::preferences::{
 use crate::domain::services::{CategorizationResetter, VideoCategoryAssigner, VideoOwnerFinder};
 use crate::domain::shared::{Quality, ReconcileInterval};
 use crate::domain::video::Chapters;
+use crate::domain::video::retry_attempts::MAX_ATTEMPTS;
 use crate::domain::video::{
     EpisodeNumber, RetryAttempts, StepState, StepStatus, Subtitles, Video, VideoChapter,
     YoutubeVideoId,
@@ -342,6 +343,37 @@ fn it_should_skip_a_video_whose_subtitles_are_still_pending() {
             vec![]
         );
     }
+}
+
+#[test]
+fn it_should_categorize_from_the_details_when_the_subtitle_retries_gave_up() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = Video {
+        subtitles: Subtitles::checked(Some(fixed_timestamp()), MAX_ATTEMPTS),
+        ..uncaptioned_video()
+    };
+    let sicilian = prompted_category("Sicilian");
+    seed_metadata(&db, &video);
+    seed_without_summary(&db, &video, &[&sicilian]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(asked_categories(&llm), vec![vec!["Sicilian"]]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![ai_verdict(
+            &video,
+            &sicilian,
+            Verdict::Yes,
+            "A Sicilian game."
+        )]
+    );
 }
 
 #[test]
