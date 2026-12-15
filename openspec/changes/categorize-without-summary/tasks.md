@@ -10,7 +10,7 @@
 
 ## 2. Behaviour (TDD)
 
-- [ ] 2.1 `it_should_default_categorization_without_summary_to_false`: `GET /api/preferences` on a fresh database answers `categorization_without_summary` `false`.
+- [x] 2.1 `it_should_default_categorization_without_summary_to_false`: `GET /api/preferences` on a fresh database answers `categorization_without_summary` `false`.
 - [ ] 2.2 `it_should_save_categorization_without_summary`: `PATCH /api/preferences` with only `categorization_without_summary` `true` answers 200 with `true` and every other preference unchanged.
 - [ ] 2.3 `it_should_keep_failed_verdicts_when_categorization_without_summary_changes`: a `failed` verdict with a Failed categorization is kept and stays Failed when the opt-in is turned on.
 - [ ] 2.4 `it_should_categorize_a_video_without_subtitles_from_its_details`: subtitles `Unavailable`, no summary, opt-in on, metadata with plot, genre and tags; one call whose user message holds `Description:`, `Genre:`, `YouTube tags:` and the no-summary note and no `Summary:`; verdict stored, categorization Done.
