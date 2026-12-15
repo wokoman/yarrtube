@@ -4,14 +4,14 @@
 - Decisions sit behind one `DecisionRepository` port with one `OpenRouterDecisionsRepository` adapter: OpenRouter only (Michal's call, 2026-12-15), not Radius, and no `decisions_provider` preference; a second adapter later is a new file behind the same port.
 - One `POST /api/v1/decisions` per video, one `noul` question per pending category. Prompt mapping follows the eval: shared rules from the saved categorization prompt + category description in `instructions`, the prompt's `Belongs:` / `Does not belong:` lines as `criteria` (whole prompt in `instructions`, no criteria, when those lines are absent).
 - Verdict from probability ≥ threshold (default 0.55 from the eval): `yes`/`no`, the unrounded probability stored in a new nullable `probability REAL` column on `video_category_verdicts` (migration `0040_verdict_probability.sql`), not as text in `reason`; `reason` stays empty for decision verdicts. Refused/missing question is asked alone in one more request, like an unusable chat answer; there is no retry without thinking.
-- Threshold change re-scores every stored decision verdict from `probability` at once, no API calls, updating verdicts and category membership (video in or out immediately), not waiting for reconciliation or re-calling the model; `failed` verdicts still reset as for any categorization setting.
+- A threshold change, or a change to the decisions engine, re-scores every stored decision verdict from `probability` at once (also on a retried PATCH naming either field), no API calls, updating verdicts and category membership (video in or out immediately), not waiting for reconciliation or re-calling the model; `failed` verdicts still reset as for any categorization setting.
 - No default decision model: `openrouter_categorization_model` defaults to `null`; saving `categorization_engine` `"decisions"` or turning/keeping categorization on with it without a model is rejected `Pick a decision model`; the eval's pick is only recorded in `evals/categories/decisions.md`, not hard-coded.
 - Model list is live from `GET /api/v1/models?output_modalities=decisions` via `GET /api/llm/openrouter`, mirroring Anthropic's 404/502 and `(not available)` handling (with a `Pick a model` placeholder), not a free-text field or bundled list.
 - No key, removed key, no model saved, unknown/unlisted model or unreachable OpenRouter waits 6 h without spending an attempt, with no fallback to chat; saving `decisions` without a key is rejected, like Anthropic; saving `decisions` without a model is rejected with `Pick a decision model`.
 - New types: `CategorizationEngine`, `OpenRouterSettings`, `Threshold`, `DecisionModel`, `DecisionServer`, `DecisionRequest`, `DecisionState`, `DecisionQuestion`, `DecisionCriteria`, `DecisionReply`, `DecisionAnswer`, `DecisionRepository`, `DecisionModelSearcher`, `DecisionEngineUnavailable`, `DecisionCallRejected`, `ReadDecisionServerError`. Changed: `Preferences`, `PreferencesChange`, `ResolvedPreferences`, `PreferencesUpdater`/`Searcher`, `CategorizationCall`, `CategorizationQuestion`, `VideoCategorizer`, `VideoCategoryVerdict` (+`probability`), `VideoCategoryVerdictRepository`, `VideoCategoryAssigner`, `InfrastructureSettings`/`Container`, `serve.rs`, preferences/llm DTOs, AI page.
 - Storage: `0040_verdict_probability.sql` adds `probability REAL` (nullable) to `video_category_verdicts`; preferences JSON gains keys (no SQL migration for preferences). Out of scope: a Radius adapter (separate change behind the same port), chat provider changes, category prompt tuning, per-category thresholds.
 - Assumptions: decision call timeout 60 s (model check 5 s); 400/429 bodies naming credit or spend limit count as unavailable; non-ASCII-only category names slug to `category` then `_2`; re-scoring keeps model, probability and decided_at and only changes the verdict; clearing the model while engine is decisions and categorization is off is allowed until categorization turns on; OpenRouter base URL `https://openrouter.ai/api/v1`.
-- Risks: OpenRouter model IDs change upstream; borderline probabilities flip between runs; calls bill the user's key (about $0.0064 per 58 videos).
+- Risks: OpenRouter model IDs change upstream; borderline probabilities flip between runs; calls bill the user's key (about $0.0064 per 58 videos). Known limit: when chat settings change while a decisions-engine categorization is in flight, its paid answer is dropped by the settings guard.
 - Check: the ## Test Plan test names are the behaviour contract; review those and the final /audit-change result, not the prose below.
 
 ## Diagrams
@@ -800,15 +800,16 @@ anOpenRouterServer(overrides?), anOpenRouterModel(overrides?) // aPreferences ga
    - Save, then existing resets when `changes_categorization` (now includes
      engine and OpenRouter settings) → failed verdicts deleted, categorizations
      Pending.
-   - When `stored.openrouter.categorization_threshold !=
-     updated.openrouter.categorization_threshold`, call
+   - When the resulting engine is `decisions` and the threshold or engine
+     changed (or the request named either, so a retried PATCH repairs a
+     partial failure), call
      `video_category_assigner.rescore_decision_verdicts(updated threshold)`
      after the reset: under the category lock,
      `verdict_repository.find_with_probability()`, each verdict
-     `rescored(threshold)`; save those whose `verdict` changed; update
-     memberships of the changed videos (`desired_for_videos` +
-     `save_and_announce`) so videos enter or leave categories immediately. No
-     decision API call, no categorization queued.
+     `rescored(threshold)`; save those whose `verdict` changed in one
+     transaction (`save_many`); update memberships of the changed videos
+     (`desired_for_videos` + `save_and_announce`) so videos enter or leave
+     categories immediately. No decision API call, no categorization queued.
    - Returns `ResolvedPreferences::new(.., anthropic_available, openrouter_available)`.
 4. **Read and startup.** `GET /api/preferences` → `PreferencesSearcher::get()` →
    `ResolvedPreferences`. `serve` → `openrouter_config()` →
