@@ -226,7 +226,7 @@ impl OpenAiLlmServerRepository {
         request: reqwest::blocking::RequestBuilder,
     ) -> reqwest::blocking::RequestBuilder {
         match &self.config.api_key {
-            Some(key) => request.header("authorization", format!("Bearer {}", key.as_str())),
+            Some(key) => request.bearer_auth(key.as_str()),
             None => request,
         }
     }
