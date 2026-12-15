@@ -614,6 +614,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_a_refusal_or_content_filter_as_refused() {
+        let mut refusal = mockito::Server::new();
+        let _completion = refusal
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":null,"refusal":"I can't help with that."},"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":3}}"#,
+            )
+            .create();
+        let mut filtered = mockito::Server::new();
+        let _completion = filtered
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"partial"},"finish_reason":"content_filter"}],"usage":{"prompt_tokens":900,"completion_tokens":4}}"#,
+            )
+            .create();
+
+        assert_eq!(
+            repository(&refusal).chat(&chat()).unwrap(),
+            LlmReply {
+                input_tokens: 900,
+                output_tokens: 3,
+                ..LlmReply::refused("I can't help with that.")
+            }
+        );
+        assert_eq!(
+            repository(&filtered).chat(&chat()).unwrap(),
+            LlmReply {
+                input_tokens: 900,
+                output_tokens: 4,
+                ..LlmReply::refused("the answer was filtered by content_filter")
+            }
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
