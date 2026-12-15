@@ -10,7 +10,9 @@
 #   --contract   the contract tests: adapters against the real yt-dlp and
 #                YouTube Data API (needs yt-dlp, ffprobe, YOUTUBE_API_KEY), and
 #                against the real Anthropic API when YARRTUBE_ANTHROPIC_API_KEY
-#                is set (skipped otherwise)
+#                is set, and against a real OpenAI-compatible server when
+#                YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL
+#                are set (each skipped otherwise)
 #   --e2e        the end-to-end suite: the Docker image driven through real
 #                browsers against a fake YouTube (needs Docker)
 #   --all        every suite above
@@ -500,6 +502,7 @@ run_contract() {
   YOUTUBE_API_KEY="$YOUTUBE_API_KEY" YTDLP_PATH="$YTDLP" \
     run_phase "tests" cargo cargo test --locked -- --ignored youtube_contract
   run_anthropic_contract
+  run_openai_contract
 }
 
 # The Anthropic adapter's `#[ignore]`d test against the real API (module
@@ -512,6 +515,21 @@ run_anthropic_contract() {
     return
   fi
   run_phase "tests" cargo cargo test --locked -- --ignored anthropic_contract
+}
+
+# The OpenAI-compatible adapter's `#[ignore]`d test against a real server
+# (module `openai_contract_tests`): it lists the models and makes one tiny
+# call. Without a URL and a model there's nothing to call, so it's skipped.
+run_openai_contract() {
+  step "OpenAI-compatible contract tests"
+  if [[ -z "${YARRTUBE_OPENAI_API_URL:-}" || -z "${YARRTUBE_OPENAI_CONTRACT_MODEL:-}" ]]; then
+    echo "  - skipped: YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL aren't both set"
+    return
+  fi
+  YARRTUBE_OPENAI_API_URL="$YARRTUBE_OPENAI_API_URL" \
+    YARRTUBE_OPENAI_API_KEY="${YARRTUBE_OPENAI_API_KEY:-}" \
+    YARRTUBE_OPENAI_CONTRACT_MODEL="$YARRTUBE_OPENAI_CONTRACT_MODEL" \
+    run_phase "tests" cargo cargo test --locked -- --ignored openai_contract
 }
 
 # Builds the release Docker image (or takes `E2E_IMAGE`), runs it with fresh

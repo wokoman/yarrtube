@@ -931,6 +931,34 @@ mod tests {
         );
     }
 
+    fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
+        OpenAiLlmServerRepository::new(OpenAiConfig {
+            api_url: format!("{}/v1", server.url()),
+            api_key: Some(OpenAiApiKey::new("sk-test".to_string())),
+        })
+    }
+
+    fn chat() -> LlmChat {
+        LlmChat {
+            model: "deepseek-v4.1-flash".to_string(),
+            system: "Be brief.".to_string(),
+            user: "Title: Sicilian".to_string(),
+            context_length: 12288,
+            temperature: 0.3,
+            thinking: false,
+            effort: Effort::Medium,
+            max_output_tokens: 16000,
+            format: None,
+            timeout: MIN_CHAT_TIMEOUT,
+        }
+    }
+}
+
+#[cfg(test)]
+mod openai_contract_tests {
+    use super::*;
+    use crate::domain::llm_server::Effort;
+
     #[test]
     #[ignore = "needs YARRTUBE_OPENAI_API_URL and YARRTUBE_OPENAI_CONTRACT_MODEL"]
     fn it_should_list_models_and_answer_on_a_real_server() {
@@ -970,27 +998,5 @@ mod tests {
             .expect("POST /chat/completions should answer");
 
         assert!(!reply.content.trim().is_empty(), "the model should answer");
-    }
-
-    fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
-        OpenAiLlmServerRepository::new(OpenAiConfig {
-            api_url: format!("{}/v1", server.url()),
-            api_key: Some(OpenAiApiKey::new("sk-test".to_string())),
-        })
-    }
-
-    fn chat() -> LlmChat {
-        LlmChat {
-            model: "deepseek-v4.1-flash".to_string(),
-            system: "Be brief.".to_string(),
-            user: "Title: Sicilian".to_string(),
-            context_length: 12288,
-            temperature: 0.3,
-            thinking: false,
-            effort: Effort::Medium,
-            max_output_tokens: 16000,
-            format: None,
-            timeout: MIN_CHAT_TIMEOUT,
-        }
     }
 }
