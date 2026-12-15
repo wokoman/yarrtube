@@ -708,6 +708,31 @@ mod tests {
     }
 
     #[test]
+    fn it_should_read_preferences_without_openai_keys_as_their_defaults() {
+        let db = TestDatabase::new();
+        db.connection()
+            .execute(
+                "INSERT INTO preferences (id, data) VALUES (1, '{\"ai_provider\": \"openai\", \"anthropic_summaries_model\": \"claude-sonnet-5-5\"}')",
+                [],
+            )
+            .unwrap();
+        let repository = SqlitePreferencesRepository::new(db.database());
+
+        assert_eq!(
+            repository.find().map_err(|e| e.to_string()),
+            Ok(Some(Preferences {
+                ai_provider: AiProvider::OpenAi,
+                anthropic: AnthropicSettings {
+                    summaries_model: SummaryModel::new("claude-sonnet-5-5").unwrap(),
+                    ..AnthropicSettings::default()
+                },
+                openai: OpenAiSettings::default(),
+                ..Preferences::default()
+            }))
+        );
+    }
+
+    #[test]
     fn it_should_read_invalid_ai_values_as_defaults() {
         let db = TestDatabase::new();
         db.connection()

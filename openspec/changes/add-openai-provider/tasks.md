@@ -79,7 +79,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 `SqlitePreferencesRepository`:
 
 - [x] 3.23 `it_should_round_trip_the_openai_settings`
-- [ ] 3.24 `it_should_read_preferences_without_openai_keys_as_their_defaults`
+- [x] 3.24 `it_should_read_preferences_without_openai_keys_as_their_defaults`
 
 `serve.rs` config:
 
