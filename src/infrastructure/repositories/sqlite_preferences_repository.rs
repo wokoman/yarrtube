@@ -717,6 +717,26 @@ mod tests {
     }
 
     #[test]
+    fn it_should_round_trip_the_engine_and_openrouter_settings() {
+        let db = TestDatabase::new();
+        let repository = SqlitePreferencesRepository::new(db.database());
+        let preferences = Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.7).unwrap(),
+            },
+            ..Preferences::default()
+        };
+
+        repository.save(&preferences).unwrap();
+
+        assert_eq!(repository.find().unwrap(), Some(preferences));
+    }
+
+    #[test]
     fn it_should_read_tagging_defaults_from_preferences_saved_before_tagging() {
         let db = TestDatabase::new();
         db.database()
