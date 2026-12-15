@@ -2538,6 +2538,45 @@ async fn it_should_reset_failed_verdicts_when_the_decision_model_changes() {
     );
 }
 
+#[tokio::test]
+async fn it_should_reset_failed_verdicts_when_the_decision_threshold_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    verdict_repository
+        .save(&verdict("tech", Verdict::Failed))
+        .unwrap();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.7),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap().map(|video| video.categorization),
+        Some(StepState::pending())
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
