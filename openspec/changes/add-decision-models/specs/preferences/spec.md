@@ -1,11 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: Preferences And Their Defaults
-The daemon SHALL keep one set of preferences: `categories_enabled`, `home_show_new_for_you`, `home_show_continue_watching`, `home_show_categories`, `home_show_quick_watches` and `home_show_latest`, each a boolean that defaults to `true`; `theme`, either `"light"` or `"dark"`, that defaults to `"light"`; `ai_enabled`, `summaries_enabled` and `categorization_enabled`, booleans that default to `false`; `ai_provider`, either `"ollama"` or `"anthropic"`, that defaults to `"ollama"`; `ollama_url`, an http(s) URL that defaults to unset (`null`); `summaries_model`, defaulting to `"qwen3:4b"`; `summaries_context_length`, defaulting to `12288`; `summaries_temperature`, defaulting to `0.3`; `summaries_thinking`, defaulting to `true`; and `summaries_prompt`, defaulting to the summary prompt shipped with the running version (`prompts/summaries/v3.md`), read alongside `summaries_prompt_is_default`; `categorization_model`, defaulting to `"qwen3:4b"`; `categorization_context_length`, defaulting to Auto (see "Auto Categorization Context Length"), read alongside `categorization_context_length_is_auto`; `categorization_temperature`, defaulting to `0`; `categorization_thinking`, defaulting to `true`; and `categorization_prompt`, defaulting to the categorization prompt shipped with the running version (`prompts/categorization/v2-batch.md`), read alongside `categorization_prompt_is_default`; `anthropic_summaries_model` and `anthropic_categorization_model`, defaulting to `"claude-haiku-5-5"`; and `anthropic_summaries_effort` and `anthropic_categorization_effort`, defaulting to `"low"`; `categorization_engine`, either `"chat"` or `"decisions"`, that defaults to `"chat"`; `openrouter_categorization_model`, defaulting to `"typesafe/jev-1.14"`; and `openrouter_categorization_threshold`, a number from 0 to 1 that defaults to `0.55`. Every preference SHALL be read alongside `anthropic_available` and `openrouter_available` (see "Anthropic Availability" and "OpenRouter Availability"). A preference never saved SHALL read as its default, including after an upgrade that adds a new preference. A stored `theme` that is neither `"light"` nor `"dark"` SHALL read as `"light"`.
+The daemon SHALL keep one set of preferences: `categories_enabled`, `home_show_new_for_you`, `home_show_continue_watching`, `home_show_categories`, `home_show_quick_watches` and `home_show_latest`, each a boolean that defaults to `true`; `theme`, either `"light"` or `"dark"`, that defaults to `"light"`; `ai_enabled`, `summaries_enabled` and `categorization_enabled`, booleans that default to `false`; `ai_provider`, either `"ollama"` or `"anthropic"`, that defaults to `"ollama"`; `ollama_url`, an http(s) URL that defaults to unset (`null`); `summaries_model`, defaulting to `"qwen3:4b"`; `summaries_context_length`, defaulting to `12288`; `summaries_temperature`, defaulting to `0.3`; `summaries_thinking`, defaulting to `true`; and `summaries_prompt`, defaulting to the summary prompt shipped with the running version (`prompts/summaries/v3.md`), read alongside `summaries_prompt_is_default`; `categorization_model`, defaulting to `"qwen3:4b"`; `categorization_context_length`, defaulting to Auto (see "Auto Categorization Context Length"), read alongside `categorization_context_length_is_auto`; `categorization_temperature`, defaulting to `0`; `categorization_thinking`, defaulting to `true`; and `categorization_prompt`, defaulting to the categorization prompt shipped with the running version (`prompts/categorization/v2-batch.md`), read alongside `categorization_prompt_is_default`; `anthropic_summaries_model` and `anthropic_categorization_model`, defaulting to `"claude-haiku-5-5"`; and `anthropic_summaries_effort` and `anthropic_categorization_effort`, defaulting to `"low"`; `categorization_engine`, either `"chat"` or `"decisions"`, that defaults to `"chat"`; `openrouter_categorization_model`, defaulting to unset (`null`); and `openrouter_categorization_threshold`, a number from 0 to 1 that defaults to `0.55`. Every preference SHALL be read alongside `anthropic_available` and `openrouter_available` (see "Anthropic Availability" and "OpenRouter Availability"). A preference never saved SHALL read as its default, including after an upgrade that adds a new preference. A stored `theme` that is neither `"light"` nor `"dark"` SHALL read as `"light"`.
 
 #### Scenario: Fresh install
 - **WHEN** no preferences have been saved and no category has an AI prompt
-- **THEN** every display boolean preference reads as `true`, `theme` reads as `"light"`, `ai_enabled`, `summaries_enabled` and `categorization_enabled` read as `false`, `ai_provider` reads as `"ollama"`, `ollama_url` reads as `null`, the summary settings read as `qwen3:4b`, `12288`, `0.3`, thinking on and the shipped prompt, the categorization settings read as `qwen3:4b`, `4096` with `categorization_context_length_is_auto` `true`, `0`, thinking on and the shipped prompt, both Anthropic models read as `claude-haiku-5-5` with effort `low`, `categorization_engine` reads as `"chat"`, and the decision settings read as `typesafe/jev-1.14` with threshold `0.55`
+- **THEN** every display boolean preference reads as `true`, `theme` reads as `"light"`, `ai_enabled`, `summaries_enabled` and `categorization_enabled` read as `false`, `ai_provider` reads as `"ollama"`, `ollama_url` reads as `null`, the summary settings read as `qwen3:4b`, `12288`, `0.3`, thinking on and the shipped prompt, the categorization settings read as `qwen3:4b`, `4096` with `categorization_context_length_is_auto` `true`, `0`, thinking on and the shipped prompt, both Anthropic models read as `claude-haiku-5-5` with effort `low`, `categorization_engine` reads as `"chat"`, `openrouter_categorization_model` reads as `null` and `openrouter_categorization_threshold` reads as `0.55`
 
 #### Scenario: Preferences survive a restart
 - **WHEN** `categories_enabled` is saved as `false` and the daemon restarts
@@ -29,7 +29,7 @@ The daemon SHALL keep one set of preferences: `categories_enabled`, `home_show_n
 
 #### Scenario: Upgrading from a version without the decision engine
 - **WHEN** preferences were saved by a version that had no `categorization_engine`
-- **THEN** the saved preferences keep their values, `categorization_engine` reads as `"chat"`, and the decision settings read as their defaults
+- **THEN** the saved preferences keep their values, `categorization_engine` reads as `"chat"`, `openrouter_categorization_model` reads as `null` and `openrouter_categorization_threshold` reads as `0.55`
 
 #### Scenario: Upgrading from a version without new for you
 - **WHEN** preferences were saved by a version that had no `home_show_new_for_you`
@@ -96,14 +96,14 @@ The daemon SHALL keep one set of preferences: `categories_enabled`, `home_show_n
 ## ADDED Requirements
 
 ### Requirement: Categorization Engine Preference
-`categorization_engine` SHALL be `"chat"` or `"decisions"`, else rejected with HTTP status 400 and the message `Categorization engine must be "chat" or "decisions" (got "<value>")`. Saving `"decisions"` while `openrouter_available` is `false` SHALL be rejected with HTTP status 400 and the message `Set YARRTUBE_OPENROUTER_API_KEY to use decision models`. Turning the engine on SHALL NOT require an Ollama URL or an Anthropic key, and saving `"chat"` SHALL NOT require an OpenRouter key.
+`categorization_engine` SHALL be `"chat"` or `"decisions"`, else rejected with HTTP status 400 and the message `Categorization engine must be "chat" or "decisions" (got "<value>")`. Saving `"decisions"` while `openrouter_available` is `false` SHALL be rejected with HTTP status 400 and the message `Set YARRTUBE_OPENROUTER_API_KEY to use decision models`. Saving `"decisions"` also needs a decision model set (see "OpenRouter Categorization Settings"). Turning the engine on SHALL NOT require an Ollama URL or an Anthropic key, and saving `"chat"` SHALL NOT require an OpenRouter key.
 
 #### Scenario: Choosing decisions
-- **WHEN** a key is set and a client sends `PATCH /api/preferences` with `categorization_engine` `"decisions"`
-- **THEN** the daemon responds with HTTP status 200 and `categorization_engine` `"decisions"`
+- **WHEN** a key is set and a client sends `PATCH /api/preferences` with `categorization_engine` `"decisions"` and `openrouter_categorization_model` `"nace-ai/drex-max-v2"`
+- **THEN** the daemon responds with HTTP status 200, `categorization_engine` reads `"decisions"` and `openrouter_categorization_model` reads `"nace-ai/drex-max-v2"`
 
 #### Scenario: Decisions without a key
-- **WHEN** no OpenRouter key is set and a client sends `PATCH /api/preferences` with `categorization_engine` `"decisions"`
+- **WHEN** no OpenRouter key is set and a client sends `PATCH /api/preferences` with `categorization_engine` `"decisions"` and `openrouter_categorization_model` `"nace-ai/drex-max-v2"`
 - **THEN** the daemon responds with HTTP status 400 and the message `Set YARRTUBE_OPENROUTER_API_KEY to use decision models`, and nothing is saved
 
 #### Scenario: Unknown engine
@@ -126,20 +126,32 @@ The daemon SHALL keep one set of preferences: `categories_enabled`, `home_show_n
 - **THEN** the daemon responds with HTTP status 200 and `openrouter_available` `false`
 
 ### Requirement: OpenRouter Categorization Settings
-`openrouter_categorization_model` SHALL be a non-blank name of at most 200 characters, else rejected with HTTP status 400 and the message `Categorization model must be named (got "<value>")`. `openrouter_categorization_threshold` SHALL be a number from 0 to 1, else rejected with HTTP status 400 and the message `Threshold must be between 0 and 1 (got <value>)`. Saving them SHALL NOT change the Ollama or Anthropic categorization settings, and the reverse. Changing either SHALL reset failed categorizations (see "Failed Verdicts Reset" in `video-categorization`).
+`openrouter_categorization_model` SHALL be `null` or a non-blank name of at most 200 characters, else rejected with HTTP status 400 and the message `Categorization model must be named (got "<value>")`. Saving `categorization_engine` `"decisions"`, or turning `categorization_enabled` on with it, or leaving categorization on with it, while the resulting `openrouter_categorization_model` is `null` SHALL be rejected with HTTP status 400 and the message `Pick a decision model`. `openrouter_categorization_threshold` SHALL be a number from 0 to 1, else rejected with HTTP status 400 and the message `Threshold must be between 0 and 1 (got <value>)`. Saving them SHALL NOT change the Ollama or Anthropic categorization settings, and the reverse. Changing the model or threshold SHALL reset failed categorizations (see "Failed Verdicts Reset" in `video-categorization`); a threshold change also re-scores stored decision verdicts at once (see "Decision Verdicts" in `video-categorization`).
 
 #### Scenario: Saving decision settings
-- **WHEN** a key is set and a client sends `PATCH /api/preferences` with `openrouter_categorization_model` `"nace-ai/drex-max-v2"` and `openrouter_categorization_threshold` `0.8`
+- **WHEN** a key is set and a client sends `PATCH /api/preferences` with `categorization_engine` `"decisions"`, `openrouter_categorization_model` `"nace-ai/drex-max-v2"` and `openrouter_categorization_threshold` `0.8`
 - **THEN** the daemon responds with HTTP status 200 and those values, and `categorization_model` and `anthropic_categorization_model` are unchanged
 
 #### Scenario: Blank decision model
 - **WHEN** a client sends `PATCH /api/preferences` with `openrouter_categorization_model` `""`
 - **THEN** the daemon responds with HTTP status 400 and the message `Categorization model must be named (got "")`
 
+#### Scenario: Decisions without a model
+- **WHEN** a key is set, `categorization_engine` is `"chat"` and `openrouter_categorization_model` is `null`, and a client sends `PATCH /api/preferences` with `categorization_engine` `"decisions"`
+- **THEN** the daemon responds with HTTP status 400 and the message `Pick a decision model`, and nothing is saved
+
+#### Scenario: Turning categorization on without a model
+- **WHEN** a key is set, `categorization_engine` is `"decisions"`, categorization is off and `openrouter_categorization_model` is `null`, and a client sends `PATCH /api/preferences` with `categorization_enabled` `true`
+- **THEN** the daemon responds with HTTP status 400 and the message `Pick a decision model`, and nothing is saved
+
+#### Scenario: Clearing the decision model while categorization is off
+- **WHEN** a key is set, `categorization_engine` is `"decisions"`, categorization is off and `openrouter_categorization_model` is `"nace-ai/drex-max-v2"`, and a client sends `PATCH /api/preferences` with `openrouter_categorization_model` `null`
+- **THEN** the daemon responds with HTTP status 200 and `openrouter_categorization_model` `null`
+
 #### Scenario: Threshold out of range
 - **WHEN** a client sends `PATCH /api/preferences` with `openrouter_categorization_threshold` `1.5`
 - **THEN** the daemon responds with HTTP status 400 and the message `Threshold must be between 0 and 1 (got 1.5)`
 
 #### Scenario: Chat settings kept while on decisions
-- **WHEN** `categorization_model` is `gemma3:4b`, the engine is switched to `"decisions"` and back to `"chat"`
+- **WHEN** `categorization_model` is `gemma3:4b`, the engine is switched to `"decisions"` with a model and back to `"chat"`
 - **THEN** `categorization_model` reads as `gemma3:4b`

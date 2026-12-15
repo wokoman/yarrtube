@@ -1,15 +1,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: Verdicts
-Each stored video copy SHALL have at most one verdict per category: `yes`, `no` or `failed` (formerly `unavailable`: the AI gave up on the pair), recorded with who decided it (`ai` for now), when, and for an AI verdict the model and its reason: the model's one-sentence reason with the chat engine, or the probability it decided on (its two-decimal text, e.g. `0.87`) with the decision engine. A pair with a verdict SHALL NOT be evaluated again unless that verdict is removed.
+Each stored video copy SHALL have at most one verdict per category: `yes`, `no` or `failed` (formerly `unavailable`: the AI gave up on the pair), recorded with who decided it (`ai` for now), when, and for an AI verdict the model and its answer: the model's one-sentence reason with the chat engine, or the probability it decided on (0 to 1, stored in the verdict's `probability`) with the decision engine; a decision verdict's `reason` stays empty. A pair with a verdict SHALL NOT be evaluated again unless that verdict is removed.
 
 #### Scenario: Answer stored
 - **WHEN** the model answers that a video of "@GothamChess" doesn't fit "Sicilian"
-- **THEN** the video has a `no` verdict for "Sicilian" decided by `ai`, with the model and the reason
+- **THEN** the video has a `no` verdict for "Sicilian" decided by `ai`, with the model and the reason, and no probability
 
 #### Scenario: Decision verdict stored
 - **WHEN** the decision engine answers 0.97 for a video and "Tech"
-- **THEN** the video has a `yes` verdict for "Tech" decided by `ai`, with the decision model and reason `0.97`
+- **THEN** the video has a `yes` verdict for "Tech" decided by `ai`, with the decision model, probability `0.97` and no reason
 
 #### Scenario: No second evaluation
 - **WHEN** a video has a `no` verdict for "Sicilian" and its channel's reconcile pass runs again
@@ -131,7 +131,7 @@ A call SHALL be rejected when Ollama stopped at the output limit, when Ollama re
 - **THEN** the categorization stops as when Ollama is unavailable, and the 9 stay pending
 
 ### Requirement: Ollama Unavailable For Categorization
-Before asking, the categorization SHALL check the provider and its models. When the provider is unavailable, on that check or on any call of the run (the fallback included), the categorization SHALL stop with a logged warning, storing nothing more, leave its status and failed attempts unchanged, write no `failed` verdict, and re-queue it 6 hours later (see "Waiting For Ollama" in `video-retries`), without failing the task. Verdicts stored earlier in the run SHALL be kept. With Ollama, unavailable is when it can't be connected to or the saved categorization model isn't installed on it; with Anthropic, when no key is set, the saved Anthropic categorization model isn't listed, or a call finds Anthropic unavailable (see `llm-connection`); with the decisions engine, when no OpenRouter key is set, the saved decision model isn't among OpenRouter's decision models, or a decision call finds OpenRouter unavailable (see `llm-connection`).
+Before asking, the categorization SHALL check the provider and its models. When the provider is unavailable, on that check or on any call of the run (the fallback included), the categorization SHALL stop with a logged warning, storing nothing more, leave its status and failed attempts unchanged, write no `failed` verdict, and re-queue it 6 hours later (see "Waiting For Ollama" in `video-retries`), without failing the task. Verdicts stored earlier in the run SHALL be kept. With Ollama, unavailable is when it can't be connected to or the saved categorization model isn't installed on it; with Anthropic, when no key is set, the saved Anthropic categorization model isn't listed, or a call finds Anthropic unavailable (see `llm-connection`); with the decisions engine, when no OpenRouter key is set, no decision model is saved, the saved decision model isn't among OpenRouter's decision models, or a decision call finds OpenRouter unavailable (see `llm-connection`).
 
 #### Scenario: Ollama down
 - **WHEN** Ollama can't be connected to when a categorization runs
@@ -169,12 +169,16 @@ Before asking, the categorization SHALL check the provider and its models. When 
 - **WHEN** the engine is decisions and the saved decision model isn't among OpenRouter's decision models
 - **THEN** OpenRouter is not asked, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
 
+#### Scenario: No decision model saved
+- **WHEN** the engine is decisions and `openrouter_categorization_model` is `null`
+- **THEN** OpenRouter is not asked, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
+
 #### Scenario: OpenRouter down
 - **WHEN** the engine is decisions and OpenRouter can't be connected to when the categorization runs
 - **THEN** no verdict is stored, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
 
 ### Requirement: Failed Verdicts Reset
-Saving a change to the AI provider, the Ollama URL or to any categorization setting that changes how the model is called (the Ollama model, context length, temperature and thinking, the Anthropic categorization model and effort, the engine, the OpenRouter decision model and threshold, and the prompt) SHALL delete every `failed` verdict; turning categorization on or off is not such a change. Saving a different AI prompt for a category SHALL delete that category's `failed` verdicts. The categorization of every video that had a deleted `failed` verdict SHALL be Pending; other videos' categorization SHALL be unchanged. Saving the same values SHALL change nothing. A categorization that started before such a change SHALL NOT store `failed` verdicts after it; when that leaves a category pending, its categorization SHALL be Pending with no failed attempts instead of Failed.
+Saving a change to the AI provider, the Ollama URL or to any categorization setting that changes how the model is called (the Ollama model, context length, temperature and thinking, the Anthropic categorization model and effort, the engine, the OpenRouter decision model and threshold, and the prompt) SHALL delete every `failed` verdict; turning categorization on or off is not such a change. Saving a different AI prompt for a category SHALL delete that category's `failed` verdicts. The categorization of every video that had a deleted `failed` verdict SHALL be Pending; other videos' categorization SHALL be unchanged. Saving the same values SHALL change nothing. A threshold change also re-scores stored decision verdicts immediately (see "Decision Verdicts"). A categorization that started before such a change SHALL NOT store `failed` verdicts after it; when that leaves a category pending, its categorization SHALL be Pending with no failed attempts instead of Failed.
 
 #### Scenario: New model
 - **WHEN** a video has an `failed` verdict for "Tech" and the categorization model is changed
@@ -225,7 +229,7 @@ Saving a change to the AI provider, the Ollama URL or to any categorization sett
 - **THEN** "Tech" is pending for the video again
 
 ### Requirement: Categorization Logged
-Each call SHALL be logged at info level with the video, the categories asked, whether it is a fallback call, whether it thought, whether it is the call without thinking after a limit stop, the input and output tokens and the duration. Each stored verdict SHALL be logged at info level with the video, the category, the verdict and the reason. A rejected call about several categories SHALL be logged at warning level with the reason and that it falls back. Skips SHALL be logged with their reason at info level, and rejected categories of a call about one category at error level with the reason.
+Each call SHALL be logged at info level with the video, the categories asked, whether it is a fallback call, whether it thought, whether it is the call without thinking after a limit stop, the input and output tokens and the duration. Each stored verdict SHALL be logged at info level with the video, the category, the verdict and the reason or, with the decisions engine, the probability. A rejected call about several categories SHALL be logged at warning level with the reason and that it falls back. Skips SHALL be logged with their reason at info level, and rejected categories of a call about one category at error level with the reason.
 
 #### Scenario: Verdict logged
 - **WHEN** the model answers for a video about "Sicilian" and "Tech"
@@ -233,7 +237,7 @@ Each call SHALL be logged at info level with the video, the categories asked, wh
 
 #### Scenario: Decision verdict logged
 - **WHEN** the decision engine answers 0.97 for a video and "Tech"
-- **THEN** an info line names the video, "Tech", the verdict `yes` and the probability text `0.97`
+- **THEN** an info line names the video, "Tech", the verdict `yes` and the probability `0.97`
 
 #### Scenario: Given up logged
 - **WHEN** "Tech" gets a `failed` verdict after its call without thinking stops at the output limit
@@ -253,8 +257,8 @@ The categorization SHALL run on the saved `categorization_engine`: the chat engi
 - **THEN** summaries and tagging still call Anthropic, and categorization calls OpenRouter
 
 #### Scenario: Decisions engine ignores the chat provider's model
-- **WHEN** `categorization_engine` is `"decisions"` and `categorization_model` is `gemma3:4b`
-- **THEN** the decision request names `openrouter_categorization_model`, not `gemma3:4b`
+- **WHEN** `categorization_engine` is `"decisions"`, `openrouter_categorization_model` is `nace-ai/drex-max-v2` and `categorization_model` is `gemma3:4b`
+- **THEN** the decision request names `nace-ai/drex-max-v2`, not `gemma3:4b`
 
 ### Requirement: What The Decision Engine Is Asked
 With the decisions engine, each categorization SHALL make one `POST /api/v1/decisions` request per video: `state` SHALL hold the video's title, channel or playlist name, length in whole minutes, chapters (each as `<start> <title>`, or `(none)`) and summary; `questions` SHALL hold one `noul` question per pending category, keyed by the category's slug (lowercase ASCII letters and digits joined by underscores, at most 64 characters; a repeated slug among the pending categories gets a numeric suffix so every key is unique). Each question's `instructions` SHALL hold the shared rules, taken from the saved categorization prompt after its `Rules:` heading when it has one and as the whole prompt otherwise, and the category's description, and SHALL ask whether the video belongs in the category; when the category's AI prompt has a `Belongs:` line and a `Does not belong:` line, they SHALL be sent as `criteria.true` and `criteria.false`, and otherwise the whole AI prompt SHALL be in `instructions` without criteria. The request SHALL NOT send a system message, temperature, context length, thinking, effort, output cap or JSON schema.
@@ -280,23 +284,31 @@ With the decisions engine, each categorization SHALL make one `POST /api/v1/deci
 - **THEN** each question's `instructions` holds that prompt
 
 ### Requirement: Decision Verdicts
-With the decisions engine, a usable answer is a `noul` probability from 0 to 1 for the category's question. A probability at or above `openrouter_categorization_threshold` SHALL be stored as a `yes` verdict, below it as `no`, with the decision model and the probability as the reason (its two-decimal text). A question answered `refusal`, another type, or missing SHALL be rejected like an unusable chat answer: asked alone in one more request in the same run, then a failed attempt as a rejected category if still rejected. Changing the threshold SHALL keep every `yes` and `no` verdict, as other settings changes do.
+With the decisions engine, a usable answer is a `noul` probability from 0 to 1 for the category's question. A probability at or above `openrouter_categorization_threshold` SHALL be stored as a `yes` verdict, below it as `no`, with the decision model and the unrounded probability in the verdict's `probability` (its `reason` empty). A question answered `refusal`, another type, or missing SHALL be rejected like an unusable chat answer: asked alone in one more request in the same run, then a failed attempt as a rejected category if still rejected. When `openrouter_categorization_threshold` changes, every stored decision verdict (every verdict with a `probability`) SHALL be re-scored at once from its stored probability with no API calls: `yes` when the probability is at or above the new threshold, `no` below, keeping its model, probability and decision time; every video whose verdict changed SHALL move into or out of the category immediately. Chat verdicts and `failed` verdicts are not re-scored.
 
 #### Scenario: At the threshold
 - **WHEN** the threshold is `0.55` and the decision engine answers 0.55 for "Tech"
-- **THEN** the verdict is `yes` with reason `0.55`
+- **THEN** the verdict is `yes` with probability `0.55` and no reason
 
 #### Scenario: Below the threshold
 - **WHEN** the threshold is `0.55` and the decision engine answers 0.54 for "Tech"
-- **THEN** the verdict is `no` with reason `0.54`
+- **THEN** the verdict is `no` with probability `0.54` and no reason
 
-#### Scenario: Two-decimal reason
+#### Scenario: Unrounded probability stored
 - **WHEN** the decision engine answers 0.9945 for "Tech"
-- **THEN** the stored verdict is `yes` with reason `0.99`
+- **THEN** the stored verdict is `yes` with probability `0.9945` and no reason
 
-#### Scenario: Threshold changed keeps verdicts
-- **WHEN** a video has a `yes` verdict from the decision engine and the threshold is raised above its probability
-- **THEN** its verdict stays `yes` and the category is not asked about again
+#### Scenario: Raising the threshold moves a video out
+- **WHEN** a video has a `yes` decision verdict with probability `0.60` at threshold `0.55`, and the threshold is changed to `0.70`
+- **THEN** its verdict becomes `no` with probability `0.60`, no decision call is made, and the video leaves the category
+
+#### Scenario: Lowering the threshold moves a video in
+- **WHEN** a video has a `no` decision verdict with probability `0.60` at threshold `0.70`, and the threshold is changed to `0.55`
+- **THEN** its verdict becomes `yes` with probability `0.60`, no decision call is made, and the video joins the category
+
+#### Scenario: Re-scoring leaves chat verdicts alone
+- **WHEN** a video has a chat verdict with no probability and the threshold is changed
+- **THEN** that verdict is unchanged
 
 ### Requirement: No Retry Without Thinking With Decisions
 With the decisions engine, no request SHALL be asked again without thinking: there is no thinking setting, and "Retry Without Thinking" SHALL never apply. A rejected decision request SHALL be handled as in "Rejected Category Calls".
@@ -309,5 +321,5 @@ With the decisions engine, no request SHALL be asked again without thinking: the
 With the decisions engine, each request SHALL use the saved `openrouter_categorization_model` and the bearer key from `YARRTUBE_OPENROUTER_API_KEY`, one request per video (see "OpenRouter Decision Request Shape" in `llm-connection`), and compare each probability against `openrouter_categorization_threshold`. The categorization context length, output cap, temperature, thinking and effort SHALL NOT be used.
 
 #### Scenario: Nine categories
-- **WHEN** the engine is decisions with `typesafe/jev-1.14` and threshold `0.55`, and 9 categories are asked about
-- **THEN** one request asks `typesafe/jev-1.14` about 9 `noul` questions, and each probability is compared against `0.55`
+- **WHEN** the engine is decisions with `nace-ai/drex-max-v2` and threshold `0.55`, and 9 categories are asked about
+- **THEN** one request asks `nace-ai/drex-max-v2` about 9 `noul` questions, and each probability is compared against `0.55`

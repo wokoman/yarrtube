@@ -15,8 +15,8 @@ The daemon SHALL read the OpenRouter API key from `YARRTUBE_OPENROUTER_API_KEY` 
 The daemon SHALL provide `GET /api/llm/openrouter`, which lists OpenRouter's decision models (`GET /api/v1/models?output_modalities=decisions` with the key) and responds with HTTP status 200 and `models`, each with its `name` (the model id), `display_name` and `context_window`, in the order OpenRouter lists them. The check SHALL change no preference.
 
 #### Scenario: Decision models listed
-- **WHEN** a key is set and OpenRouter lists `typesafe/jev-1.14` then `perplexity/pplx-decider-flash-v1.3:free`
-- **THEN** the daemon responds with HTTP status 200 and models `typesafe/jev-1.14` then `perplexity/pplx-decider-flash-v1.3:free`, each with its display name and context window
+- **WHEN** a key is set and OpenRouter lists `nace-ai/drex-max-v2` then `perplexity/pplx-decider-flash-v1.3:free`
+- **THEN** the daemon responds with HTTP status 200 and models `nace-ai/drex-max-v2` then `perplexity/pplx-decider-flash-v1.3:free`, each with its display name and context window
 
 #### Scenario: Non-decision models left out
 - **WHEN** OpenRouter's model list has entries without the `decisions` output modality

@@ -60,26 +60,34 @@ While categorization is on, the "Categorization" card SHALL offer an engine choi
 - "Chat model", described "Your Ollama server or Anthropic turns each video into categories from its summary."
 - "Decision model", described "OpenRouter's decision models answer a yes/no question per category with a probability. Faster and cheaper."
 
-Changing the choice SHALL be saved from the save bar as `categorization_engine`. While `openrouter_available` is `false`, the "Decision model" option SHALL NOT be offered, unless `"decisions"` is saved. Then the card SHALL say `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and offer only "Chat model".
+Changing the choice SHALL be saved from the save bar as `categorization_engine`; the user also picks a decision model (see "Decision Model Picker") before saving, and a save of `"decisions"` without one leaves the daemon's answer `Pick a decision model` in the bar. While `openrouter_available` is `false`, the "Decision model" option SHALL NOT be offered, unless `"decisions"` is saved. Then the card SHALL say `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and offer only "Chat model".
 
 #### Scenario: No OpenRouter key
 - **WHEN** `openrouter_available` is `false` and the saved engine is `"chat"`
 - **THEN** the "Decision model" option is not shown
 
 #### Scenario: Switching to decisions
-- **WHEN** `openrouter_available` is `true`, a user selects "Decision model" and activates "Save changes"
-- **THEN** a `PATCH /api/preferences` with only `categorization_engine` `"decisions"` is sent, and the card shows the decision model picker, threshold and prompt
+- **WHEN** `openrouter_available` is `true`, a user selects "Decision model", picks `nace-ai/drex-max-v2` in "Model" and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with `categorization_engine` `"decisions"` and `openrouter_categorization_model` `"nace-ai/drex-max-v2"` is sent, and the card shows the decision model picker, threshold and prompt
+
+#### Scenario: Switching to decisions without a model
+- **WHEN** `openrouter_available` is `true`, no decision model is saved, a user selects "Decision model" and activates "Save changes" without picking one
+- **THEN** a `PATCH /api/preferences` with `categorization_engine` `"decisions"` is sent, and the bar says `Pick a decision model`
 
 #### Scenario: Key removed
 - **WHEN** the saved engine is `"decisions"` and `openrouter_available` is `false`
 - **THEN** the card says `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and offers only "Chat model"
 
 ### Requirement: Decision Model Picker
-While the decisions engine is selected, "Model" SHALL list the ids of OpenRouter's decision models in the order the daemon gives; a selected id not in the list SHALL still be listed, marked `(not available)`. When the models are unknown, "Model" SHALL be a text field holding the saved decision model. On load with the decisions engine saved, the page SHALL check OpenRouter once to fetch its models.
+While the decisions engine is selected, "Model" SHALL list the ids of OpenRouter's decision models in the order the daemon gives, with a `Pick a model` placeholder while none is saved (`openrouter_categorization_model` is `null`); a saved id not in the list SHALL still be listed, marked `(not available)`. When the models are unknown, "Model" SHALL be a text field holding the saved decision model, empty when none is saved. On load with the decisions engine saved, the page SHALL check OpenRouter once to fetch its models.
 
-#### Scenario: Models listed
-- **WHEN** a user opens `/ai` with the decisions engine saved and the key can use `typesafe/jev-1.14` and `nace-ai/drex-max-v2`
-- **THEN** the decision "Model" lists `typesafe/jev-1.14` then `nace-ai/drex-max-v2`, with `typesafe/jev-1.14` selected
+#### Scenario: Models listed, none picked
+- **WHEN** a user opens `/ai` with the decisions engine saved, no decision model saved, and OpenRouter listing `nace-ai/drex-max-v2` then `openai/gpt-6-luna-decisions`
+- **THEN** the decision "Model" lists `nace-ai/drex-max-v2` then `openai/gpt-6-luna-decisions` and shows `Pick a model`
+
+#### Scenario: Saving the picked model
+- **WHEN** the decisions engine is selected and a user picks `nace-ai/drex-max-v2` in "Model" and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with only `openrouter_categorization_model` `"nace-ai/drex-max-v2"` is sent
 
 #### Scenario: Retired model
 - **WHEN** the saved decision model is `old/model` and OpenRouter no longer lists it
@@ -87,7 +95,7 @@ While the decisions engine is selected, "Model" SHALL list the ids of OpenRouter
 
 #### Scenario: Check failed
 - **WHEN** checking OpenRouter fails on load
-- **THEN** "Model" is a text field holding the saved decision model
+- **THEN** "Model" is a text field holding the saved decision model, empty when none is saved
 
 ### Requirement: Decision Threshold Field
 While the decisions engine is selected, "Threshold" SHALL be a number field filled with the saved `openrouter_categorization_threshold`, saved from the save bar as `openrouter_categorization_threshold`. Its help SHALL say a video is put in a category when the decision model's probability is at or above it. A value that isn't a number from 0 to 1 SHALL stop the save and show `Threshold must be between 0 and 1 (got <value>)` in the bar.

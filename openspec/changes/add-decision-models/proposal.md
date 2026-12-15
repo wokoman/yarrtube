@@ -5,10 +5,10 @@
 Categorization is the step small local models get wrong and cloud chat models
 pay for in tokens and seconds. OpenRouter's Decisions API answers a typed
 `noul` question with a calibrated probability and no generated text: one
-request covers every pending category, and a `typesafe/jev-1.14` run on the
-categorization eval passed all 9 categories at threshold 0.55 (5 wrong, 10
-missed) against Haiku low's 8 of 9 (6 wrong, 8 missed), for $0.0063 against
-$0.031 per 58 videos (see `evals/categories/decisions.md`).
+request covers every pending category, and the eval's pick passed all 9
+categories at threshold 0.55 (5 wrong, 10 missed) against Haiku low's 8 of 9
+(6 wrong, 8 missed), for $0.0063 against $0.031 per 58 videos (see
+`evals/categories/decisions.md`).
 
 ## What Changes
 
@@ -21,10 +21,13 @@ $0.031 per 58 videos (see `evals/categories/decisions.md`).
   `openrouter_available` tells the UI whether it is set. Saving the decisions
   engine without a key is rejected; a saved engine whose key is removed waits
   6 hours per attempt like Anthropic being unavailable.
-- **Decision settings.** `openrouter_categorization_model` (default
-  `typesafe/jev-1.14`, from the eval) and `openrouter_categorization_threshold`
-  (number 0 to 1, default 0.55, from the eval). Changing the engine, model or
-  threshold resets `failed` verdicts like other categorization settings.
+- **Decision settings.** No default decision model: `openrouter_categorization_model`
+  defaults to `null` and the user picks one in the model list; saving the
+  decisions engine, or turning categorization on with it, while no model is set
+  is rejected with `Pick a decision model`. `openrouter_categorization_threshold`
+  is a number 0 to 1, default 0.55 from the eval. Changing the engine, model or
+  threshold resets `failed` verdicts like other categorization settings. The
+  eval's pick stays only in `evals/categories/decisions.md`.
 - **Model list.** `GET /api/llm/openrouter` lists OpenRouter's decision models
   (`GET /api/v1/models?output_modalities=decisions`), with the same 404/502
   errors and `(not available)` picker handling as Anthropic's.
@@ -37,11 +40,17 @@ $0.031 per 58 videos (see `evals/categories/decisions.md`).
   lines when present, else the prompt as instructions. No temperature,
   context length, thinking, effort, output cap or JSON schema.
 - **Verdicts.** A `noul` probability at or above the threshold is `yes`, below
-  is `no`; the probability stored as the verdict's `reason` (its two-decimal
-  text, e.g. `0.87`), so no SQLite schema change. A question answered
-  `refusal` or missing is handled like an unusable chat answer: asked again
-  alone in one more request, then retried on a later attempt. Wrong verdicts
-  keep their `yes`/`no` when the threshold changes, as all settings changes do.
+  is `no`; the probability is stored in a new nullable `probability REAL`
+  column on `video_category_verdicts` (migration
+  `0040_verdict_probability.sql`), not as text in `reason`; `reason` stays
+  empty for decision verdicts. A question answered `refusal` or missing is
+  handled like an unusable chat answer: asked again alone in one more request,
+  then retried on a later attempt.
+- **Threshold re-score.** When `openrouter_categorization_threshold` changes,
+  every stored decision verdict (one with a probability) is re-scored at once
+  from its probability with no API calls, and the videos whose verdict changed
+  move in or out of the category immediately. `failed` verdicts are still reset
+  as for any categorization setting change.
 - **Errors reuse the retry strategy.** Unavailable, wait 6 hours without
   spending an attempt: no key, can't connect, 401/403, 402 budget, 404 model
   not listed, saved model not among the listed decision models. Server fault:
@@ -69,8 +78,9 @@ $0.031 per 58 videos (see `evals/categories/decisions.md`).
 - `preferences`: `categorization_engine`, `openrouter_available`, the OpenRouter
   decision settings and their validation; defaults and failed resets.
 - `video-categorization`: the engine choice, what the decision engine is
-  asked, decision verdicts (probability as reason, threshold), decision
-  failures and waits, failed resets and logging.
+  asked, decision verdicts (probability column, threshold, immediate re-score
+  on threshold change), decision failures and waits, failed resets and
+  logging.
 - `ai-settings-ui`: the engine choice, the decision model picker, the
   threshold field and what the Categorization card hides while decisions is
   selected.
@@ -86,12 +96,18 @@ $0.031 per 58 videos (see `evals/categories/decisions.md`).
     `DecisionState`, `DecisionReply`, `LlmConnection`-like error tag
   - `domain/video_category`: `CategorizationCall` gains the decision engine,
     `CategorizationQuestion` builds decision questions, `VideoCategoryVerdict`
-    stores the probability text
+    gains `probability: Option<f64>` and `decided`/`rescored`
   - `VideoCategorizer`: engine-based ask/fallback path
+  - `VideoCategoryAssigner`: `rescore_decision_verdicts(threshold)` updates
+    verdicts and category membership without API calls
+  - `PreferencesUpdater`: gains `VideoCategoryAssigner` and re-scores stored
+    decision verdicts when the threshold changes
 - Rust infrastructure:
   - `OpenRouterDecisionsRepository` (raw `reqwest`), routed by the composition
-    root next to the LLM repository; stored preferences JSON gains keys, so no
-    SQL migration is needed
+    root next to the LLM repository
+  - `migrations/0040_verdict_probability.sql`: nullable `probability REAL` on
+    `video_category_verdicts`; stored preferences JSON gains keys (no SQL
+    migration for preferences)
   - `serve.rs`: `YARRTUBE_OPENROUTER_API_KEY`, plus
     `YARRTUBE_OPENROUTER_API_URL` for tests
 - HTTP:

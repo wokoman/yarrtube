@@ -36,7 +36,7 @@ A failed attempt SHALL be: for the download, any failure that is not permanently
 - **THEN** no failed attempt is counted on the video, and the task fails for the task queue to retry and dead-letter it
 
 ### Requirement: Waiting For Ollama
-The AI provider or the decision engine SHALL be unavailable to a summary or categorization run when: with Ollama, it can't be connected to (refused, unknown host, or no connection within 5 seconds), before or during the run, or the saved model isn't among those it lists before the run; with Anthropic, no key is set, the saved model isn't among those it lists before the run, or a call finds it unavailable (see `llm-connection`); with the decisions engine, no OpenRouter key is set, the saved decision model isn't among OpenRouter's decision models before the run, or a decision call finds OpenRouter unavailable (see `llm-connection`). The run SHALL then stop, leave the step's status and failed attempts unchanged, and re-queue the step's task 6 hours later, with the reason as its last error, without failing the task. There SHALL be no limit on how many times a step waits.
+The AI provider or the decision engine SHALL be unavailable to a summary or categorization run when: with Ollama, it can't be connected to (refused, unknown host, or no connection within 5 seconds), before or during the run, or the saved model isn't among those it lists before the run; with Anthropic, no key is set, the saved model isn't among those it lists before the run, or a call finds it unavailable (see `llm-connection`); with the decisions engine, no OpenRouter key is set, no decision model is saved, the saved decision model isn't among OpenRouter's decision models before the run, or a decision call finds OpenRouter unavailable (see `llm-connection`). The run SHALL then stop, leave the step's status and failed attempts unchanged, and re-queue the step's task 6 hours later, with the reason as its last error, without failing the task. There SHALL be no limit on how many times a step waits.
 
 #### Scenario: Pending summary waits
 - **WHEN** a Pending summary runs at 10:00 while nothing answers at the Ollama URL
@@ -57,6 +57,10 @@ The AI provider or the decision engine SHALL be unavailable to a summary or cate
 #### Scenario: Decision engine without a key
 - **WHEN** the engine is decisions and a Pending categorization runs without an OpenRouter key
 - **THEN** the categorization is Pending with no failed attempts and its task is pending to run 6 hours later
+
+#### Scenario: No decision model saved
+- **WHEN** the engine is decisions and `openrouter_categorization_model` is `null`
+- **THEN** the categorization keeps its status and failed attempts and is re-queued 6 hours later
 
 #### Scenario: Decision model retired
 - **WHEN** the engine is decisions and the saved decision model isn't among OpenRouter's decision models

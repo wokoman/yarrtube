@@ -3,13 +3,15 @@
 - Categorization engine is a separate `categorization_engine` preference ("chat" default), not a third `ai_provider`: summaries and tagging stay on the chat provider; only categorization switches to decision models.
 - Decisions sit behind one `DecisionRepository` port with one `OpenRouterDecisionsRepository` adapter: OpenRouter only (Michal's call, 2026-12-15), not Radius, and no `decisions_provider` preference; a second adapter later is a new file behind the same port.
 - One `POST /api/v1/decisions` per video, one `noul` question per pending category. Prompt mapping follows the eval: shared rules from the saved categorization prompt + category description in `instructions`, the prompt's `Belongs:` / `Does not belong:` lines as `criteria` (whole prompt in `instructions`, no criteria, when those lines are absent).
-- Verdict from probability ≥ threshold (default 0.55 from the eval): `yes`/`no`, probability stored as the verdict's `reason` (two-decimal text, compared unrounded) — no new column, not a reason sentence. Refused/missing question is asked alone in one more request, like an unusable chat answer; there is no retry without thinking.
-- Model list is live from `GET /api/v1/models?output_modalities=decisions` via `GET /api/llm/openrouter`, mirroring Anthropic's 404/502 and `(not available)` handling, not a free-text field or bundled list.
-- No key, removed key, unknown/unlisted model or unreachable OpenRouter waits 6 h without spending an attempt, with no fallback to chat; saving `decisions` without a key is rejected, like Anthropic.
-- New types: `CategorizationEngine`, `OpenRouterSettings`, `Threshold`, `DecisionModel`, `DecisionServer`, `DecisionRequest`, `DecisionState`, `DecisionQuestion`, `DecisionCriteria`, `DecisionReply`, `DecisionAnswer`, `DecisionRepository`, `DecisionModelSearcher`, `DecisionEngineUnavailable`, `DecisionCallRejected`, `ReadDecisionServerError`. Changed: `Preferences`, `PreferencesChange`, `ResolvedPreferences`, `PreferencesUpdater`/`Searcher`, `CategorizationModel`, `CategorizationCall`, `CategorizationQuestion`, `VideoCategorizer`, `InfrastructureSettings`/`Container`, `serve.rs`, preferences/llm DTOs, AI page.
-- Storage: none (preferences JSON gains keys; verdict `reason` holds the probability). Out of scope: a Radius adapter (separate change behind the same port), chat provider changes, category prompt tuning, per-category thresholds.
-- Assumptions: decision call timeout 60 s (model check 5 s); 400/429 bodies naming credit or spend limit count as unavailable; non-ASCII-only category names slug to `category` then `_2`; OpenRouter base URL `https://openrouter.ai/api/v1`.
-- Risks: OpenRouter model IDs change upstream; jev is near-deterministic but one borderline video (Coding tutorials) flipped 0.49↔0.59 between runs; calls bill the user's key (about $0.0064 per 58 videos).
+- Verdict from probability ≥ threshold (default 0.55 from the eval): `yes`/`no`, the unrounded probability stored in a new nullable `probability REAL` column on `video_category_verdicts` (migration `0040_verdict_probability.sql`), not as text in `reason`; `reason` stays empty for decision verdicts. Refused/missing question is asked alone in one more request, like an unusable chat answer; there is no retry without thinking.
+- Threshold change re-scores every stored decision verdict from `probability` at once, no API calls, updating verdicts and category membership (video in or out immediately), not waiting for reconciliation or re-calling the model; `failed` verdicts still reset as for any categorization setting.
+- No default decision model: `openrouter_categorization_model` defaults to `null`; saving `categorization_engine` `"decisions"` or turning/keeping categorization on with it without a model is rejected `Pick a decision model`; the eval's pick is only recorded in `evals/categories/decisions.md`, not hard-coded.
+- Model list is live from `GET /api/v1/models?output_modalities=decisions` via `GET /api/llm/openrouter`, mirroring Anthropic's 404/502 and `(not available)` handling (with a `Pick a model` placeholder), not a free-text field or bundled list.
+- No key, removed key, no model saved, unknown/unlisted model or unreachable OpenRouter waits 6 h without spending an attempt, with no fallback to chat; saving `decisions` without a key is rejected, like Anthropic; saving `decisions` without a model is rejected with `Pick a decision model`.
+- New types: `CategorizationEngine`, `OpenRouterSettings`, `Threshold`, `DecisionModel`, `DecisionServer`, `DecisionRequest`, `DecisionState`, `DecisionQuestion`, `DecisionCriteria`, `DecisionReply`, `DecisionAnswer`, `DecisionRepository`, `DecisionModelSearcher`, `DecisionEngineUnavailable`, `DecisionCallRejected`, `ReadDecisionServerError`. Changed: `Preferences`, `PreferencesChange`, `ResolvedPreferences`, `PreferencesUpdater`/`Searcher`, `CategorizationCall`, `CategorizationQuestion`, `VideoCategorizer`, `VideoCategoryVerdict` (+`probability`), `VideoCategoryVerdictRepository`, `VideoCategoryAssigner`, `InfrastructureSettings`/`Container`, `serve.rs`, preferences/llm DTOs, AI page.
+- Storage: `0040_verdict_probability.sql` adds `probability REAL` (nullable) to `video_category_verdicts`; preferences JSON gains keys (no SQL migration for preferences). Out of scope: a Radius adapter (separate change behind the same port), chat provider changes, category prompt tuning, per-category thresholds.
+- Assumptions: decision call timeout 60 s (model check 5 s); 400/429 bodies naming credit or spend limit count as unavailable; non-ASCII-only category names slug to `category` then `_2`; re-scoring keeps model, probability and decided_at and only changes the verdict; clearing the model while engine is decisions and categorization is off is allowed until categorization turns on; OpenRouter base URL `https://openrouter.ai/api/v1`.
+- Risks: OpenRouter model IDs change upstream; borderline probabilities flip between runs; calls bill the user's key (about $0.0064 per 58 videos).
 - Check: the ## Test Plan test names are the behaviour contract; review those and the final /audit-change result, not the prose below.
 
 ## Diagrams
@@ -32,6 +34,7 @@ classDiagram
   }
   class OpenRouterSettings
   class Threshold
+  class CategorizationModel
   class CategorizationCall
   class CategorizationQuestion
   class DecisionRequest
@@ -44,7 +47,8 @@ classDiagram
   Preferences *-- CategorizationEngine
   Preferences *-- OpenRouterSettings
   OpenRouterSettings *-- Threshold
-  CategorizationCall --> OpenRouterSettings : decisions()
+  OpenRouterSettings *-- "0..1" CategorizationModel : model
+  CategorizationCall --> CategorizationModel : decisions(model, prompt)
   CategorizationQuestion --> DecisionRequest : decision_request()
   DecisionRequest *-- DecisionState
   DecisionRequest *-- DecisionQuestion
@@ -128,6 +132,58 @@ classDiagram
 
 ```mermaid
 ---
+title: Re-scoring stored decision verdicts when the threshold changes
+---
+classDiagram
+  classDef new fill:#d4f5d4,stroke:#2e7d32
+  classDef changed fill:#fff1c2,stroke:#b58900
+
+  class PreferencesUpdater
+  class VideoCategoryAssigner {
+    +rescore_decision_verdicts(threshold) Result
+  }
+  class VideoCategoryVerdictRepository {
+    +find_with_probability() Vec~VideoCategoryVerdict~
+  }
+  class VideoCategoryVerdict {
+    +probability Option~f64~
+    +decided(model, probability, threshold)
+    +rescored(threshold) VideoCategoryVerdict
+  }
+  class Threshold
+
+  PreferencesUpdater --> VideoCategoryAssigner : rescore on threshold change
+  VideoCategoryAssigner --> VideoCategoryVerdictRepository : find_with_probability, save
+  VideoCategoryVerdictRepository ..> VideoCategoryVerdict
+  VideoCategoryVerdict ..> Threshold
+
+  class PreferencesUpdater:::changed
+  class VideoCategoryAssigner:::changed
+  class VideoCategoryVerdictRepository:::changed
+  class VideoCategoryVerdict:::changed
+  class Threshold:::new
+```
+
+```mermaid
+---
+title: video_category_verdicts gains a nullable probability column
+---
+erDiagram
+  video_category_verdicts {
+    TEXT video_id PK
+    TEXT category_id PK
+    TEXT verdict
+    TEXT decided_by
+    TEXT model
+    TEXT reason
+    REAL probability "new, nullable; decision verdicts only"
+    TEXT decided_at
+  }
+  class video_category_verdicts changed
+```
+
+```mermaid
+---
 title: GET /api/llm/openrouter checks OpenRouter's decision models
 ---
 sequenceDiagram
@@ -172,29 +228,33 @@ sequenceDiagram
     participant A as OpenRouterDecisionsRepository
   end
   T->>VC: categorize(video)
-  VC->>VC: prepare: engine Decisions, no connection needed, CategorizationCall::decisions
-  VC->>A: find()
-  alt unavailable or saved model not listed
+  VC->>VC: prepare: engine Decisions, no connection needed, call = CategorizationCall::decisions(model, prompt)
+  alt no decision model saved
     VC-->>T: RetryAt(now + 6h), no attempt spent
-  else listed
-    VC->>A: decide(DecisionRequest{model, state, questions})
-    A->>API: POST {api_url}/decisions {model, state, questions}
-    alt DecisionEngineUnavailable (401/403/402/404, credit, connect)
-      VC-->>T: RetryAt(now + 6h), keep stored verdicts
-    else DecisionCallRejected (other 400, dropped, timeout, bad answer)
-      VC->>A: decide() once per category, same run
-      alt own call rejected
-        VC-->>T: Retrying, one more failed attempt (no failed verdict)
+  else model saved
+    VC->>A: find()
+    alt unavailable or saved model not listed
+      VC-->>T: RetryAt(now + 6h), no attempt spent
+    else listed
+      VC->>A: decide(DecisionRequest{model, state, questions})
+      A->>API: POST {api_url}/decisions {model, state, questions}
+      alt DecisionEngineUnavailable (401/403/402/404, credit, connect)
+        VC-->>T: RetryAt(now + 6h), keep stored verdicts
+      else DecisionCallRejected (other 400, dropped, timeout, bad answer)
+        VC->>A: decide() once per category, same run
+        alt own call rejected
+          VC-->>T: Retrying, one more failed attempt (no failed verdict)
+        else answer
+          VC->>VC: store verdicts
+        end
+      else server fault (other 429/5xx)
+        VC-->>T: failed attempt
       else answer
-        VC->>VC: store verdicts
-      end
-    else server fault (other 429/5xx)
-      VC-->>T: failed attempt
-    else answer
-      VC->>VC: store p >= threshold as yes/no, reason = 2-decimal p
-      opt a question refused / missing
-        VC->>A: decide(one question) in its own request, same run
-        VC->>VC: store usable answer or count as rejected category
+        VC->>VC: store VideoCategoryVerdict::decided (yes/no from p >= threshold, probability = p, reason empty)
+        opt a question refused / missing
+          VC->>A: decide(one question) in its own request, same run
+          VC->>VC: store usable answer or count as rejected category
+        end
       end
     end
   end
@@ -202,26 +262,35 @@ sequenceDiagram
 
 ```mermaid
 ---
-title: PATCH /api/preferences with the decision settings
+title: PATCH /api/preferences with the decision settings and threshold re-score
 ---
 sequenceDiagram
   box Unchanged
-    participant H as patch_preferences
     participant Repo as PreferencesRepository
-    participant V as VerdictRepository
   end
   box rgb(255,241,194) Changed
+    participant H as patch_preferences
     participant U as PreferencesUpdater
     participant P as Preferences
+    participant A as VideoCategoryAssigner
+    participant V as VerdictRepository
   end
   H->>U: update(change)
   U->>P: stored.apply(change, anthropic_available, openrouter_available)
-  alt invalid (Decisions without key, bad threshold/model/engine, Anthropic rules)
+  alt invalid (Decisions without key or model, bad threshold/model/engine, Anthropic rules)
     P-->>H: Err(ValidationError) -> 400
   else ok
     U->>Repo: save(&updated)
     U->>U: changes_summaries? reset Failed summaries
     U->>V: changes_categorization? delete failed verdicts
+    opt threshold changed
+      U->>A: rescore_decision_verdicts(new threshold)
+      A->>V: find_with_probability()
+      loop each verdict whose yes/no changed
+        A->>V: save(rescored verdict)
+      end
+      A->>V: recompute memberships of changed videos
+    end
     U-->>H: ResolvedPreferences{.., anthropic_available, openrouter_available} -> 200
   end
 ```
@@ -257,7 +326,7 @@ impl Threshold {
 }
 
 impl Default for Threshold {
-    /// The eval's recommendation: 9 of 9 categories pass with jev at 0.55.
+    /// The eval's recommendation: 9 of 9 categories pass at 0.55.
     fn default() -> Self {
         Self(0.55)
     }
@@ -266,18 +335,17 @@ impl Default for Threshold {
 
 ```rust
 // src/domain/preferences/openrouter_settings.rs
-/// How categorization calls OpenRouter's decision models.
+/// How categorization calls OpenRouter's decision models. No model is
+/// defaulted: the user picks one from OpenRouter's list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenRouterSettings {
-    pub categorization_model: CategorizationModel,
+    pub categorization_model: Option<CategorizationModel>,
     pub categorization_threshold: Threshold,
 }
-impl Default for OpenRouterSettings { fn default() -> Self; }
-
-// src/domain/preferences/categorization_model.rs
-impl CategorizationModel {
-    /// `typesafe/jev-1.14`, the eval's pick (0.55 threshold).
-    pub fn openrouter_default() -> Self;
+impl Default for OpenRouterSettings {
+    fn default() -> Self {
+        Self { categorization_model: None, categorization_threshold: Threshold::default() }
+    }
 }
 ```
 
@@ -291,7 +359,9 @@ pub struct Preferences {
 
 impl Preferences {
     /// Also rejects `categorization_engine` `Decisions` without a key (`Set
-    /// YARRTUBE_OPENROUTER_API_KEY to use decision models`); existing
+    /// YARRTUBE_OPENROUTER_API_KEY to use decision models`), and decisions
+    /// without a model (`Pick a decision model`) when the change sets the
+    /// engine to `Decisions` or leaves categorization on with it; existing
     /// Anthropic and Ollama URL rules unchanged.
     pub fn apply(
         self,
@@ -304,10 +374,11 @@ impl Preferences {
 }
 
 // src/domain/preferences/preferences_change.rs
+/// Absent leaves a field unchanged; `Some(None)` clears the nullable model.
 pub struct PreferencesChange {
     // ..existing fields..
     pub categorization_engine: Option<CategorizationEngine>,
-    pub openrouter_categorization_model: Option<CategorizationModel>,
+    pub openrouter_categorization_model: Option<Option<CategorizationModel>>,
     pub openrouter_categorization_threshold: Option<Threshold>,
 }
 
@@ -328,13 +399,16 @@ impl ResolvedPreferences {
 
 // src/domain/services/preferences_updater.rs, preferences_searcher.rs
 // constructors gain `openrouter_available: bool` after `anthropic_available`.
+// PreferencesUpdater::new also gains `video_category_assigner: VideoCategoryAssigner`;
+// update() re-scores decision verdicts when the threshold changed (after the
+// failed-verdict reset) and maps errors to UpdatePreferencesError.
 ```
 
 ```rust
 // src/domain/decision_engine/decision_model.rs
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionModel {
-    /// The model id, e.g. `typesafe/jev-1.14`.
+    /// The model id OpenRouter gives, e.g. `nace-ai/drex-max-v2`.
     pub name: String,
     pub display_name: String,
     pub context_window: Option<u32>,
@@ -441,9 +515,9 @@ pub trait DecisionModelSearcherApi: Send + Sync {
 impl CategorizationCall {
     pub fn ollama(settings: &CategorizationSettings, context_length: ContextLength) -> Self;
     pub fn anthropic(settings: &AnthropicSettings, prompt: CategorizationPrompt, listed: &LlmModel) -> Self;
-    /// Model and prompt only; threshold comes from `OpenRouterSettings` and
-    /// context length, temperature and effort are unused.
-    pub fn decisions(settings: &OpenRouterSettings, prompt: CategorizationPrompt) -> Self;
+    /// The saved decision model and prompt; context length, temperature and
+    /// effort are unused.
+    pub fn decisions(model: &CategorizationModel, prompt: CategorizationPrompt) -> Self;
 }
 
 // src/domain/video_category/categorization_question.rs
@@ -480,8 +554,9 @@ enum CheckedModel {
 impl VideoCategorizer {
     /// `+ decision_repository`.
     pub fn new(/* ..existing.. */, decision_repository: Arc<dyn DecisionRepository>) -> Self;
-    /// Decisions: `decision_repository.find()` must list the saved model;
-    /// `DecisionEngineUnavailable` or unlisted -> `Skip::Unavailable`.
+    /// Decisions: `prepare` treats a `None` saved model as `Skip::Unavailable`
+    /// (+6 h); `check_server` needs `decision_repository.find()` to list the
+    /// saved model, and `DecisionEngineUnavailable` or unlisted -> `Skip::Unavailable`.
     fn check_server(&self, job: &CategorizationJob) -> Result<CheckedModel, Skip>;
     /// Decisions: one decide() for all pending, each refused/rejected
     /// category asked alone; `DecisionCallRejected` -> all rejected.
@@ -490,6 +565,60 @@ impl VideoCategorizer {
         video: &Video,
         job: &'a CategorizationJob,
     ) -> Result<Vec<Rejection<'a>>, Stop>;
+}
+```
+
+```rust
+// src/domain/video_category/video_category_verdict.rs
+pub struct VideoCategoryVerdict {
+    // ..existing fields..
+    /// The decision model's probability of belonging, 0..=1; decision
+    /// verdicts only (`reason` stays `None` for them).
+    pub probability: Option<f64>,
+}
+
+impl VideoCategoryVerdict {
+    /// Chat verdict: probability `None`.
+    pub fn answered(
+        video_id: VideoId,
+        category_id: CategoryId,
+        answer: CategorizationAnswer,
+        model: &str,
+        now: DateTime<Utc>,
+    ) -> Self;
+    /// Decision verdict: `yes` when `probability >= threshold.value()`, else
+    /// `no`, `reason` `None`.
+    pub fn decided(
+        video_id: VideoId,
+        category_id: CategoryId,
+        probability: f64,
+        threshold: Threshold,
+        model: &str,
+        now: DateTime<Utc>,
+    ) -> Self;
+    /// The verdict at `threshold` from the stored probability, keeping model,
+    /// probability and decided_at; unchanged without a probability (chat,
+    /// failed, user).
+    pub fn rescored(&self, threshold: Threshold) -> Self;
+}
+
+// src/infrastructure/repositories/sqlite_video_category_verdict_repository.rs
+pub trait VideoCategoryVerdictRepository: Send + Sync {
+    // ..existing methods; save persists probability..
+    /// Every verdict with a probability (decision verdicts).
+    fn find_with_probability(&self) -> anyhow::Result<Vec<VideoCategoryVerdict>>;
+}
+
+// migrations/0040_verdict_probability.sql
+// ALTER TABLE video_category_verdicts ADD COLUMN probability REAL;
+
+// src/domain/services/video_category_assigner.rs
+pub trait VideoCategoryAssignerApi: Send + Sync {
+    // ..existing methods..
+    /// Re-scores every stored decision verdict at `threshold`, saves the ones
+    /// whose yes/no changed and updates the membership of every changed video;
+    /// no API calls.
+    fn rescore_decision_verdicts(&self, threshold: Threshold) -> anyhow::Result<()>;
 }
 ```
 
@@ -581,7 +710,9 @@ pub struct OpenRouterModelResponse { pub name: String, pub display_name: String,
 // src/application/http/preferences/dto.rs
 // response + patch body gain:
 //   categorization_engine: "chat" | "decisions"
-//   openrouter_categorization_model, openrouter_categorization_threshold
+//   openrouter_categorization_threshold: f64
+//   openrouter_categorization_model: Option<String> (response: null when unset;
+//     patch: absent keeps, null clears, string sets)
 // response only: openrouter_available: bool (ignored in a patch)
 ```
 
@@ -591,7 +722,7 @@ export type CategorizationEngine = 'chat' | 'decisions'
 export interface Preferences { /* ..existing.. */
   categorization_engine: CategorizationEngine
   openrouter_available: boolean
-  openrouter_categorization_model: string
+  openrouter_categorization_model: string | null
   openrouter_categorization_threshold: number }
 export interface OpenRouterModel { name: string; display_name: string; context_window: number }
 export interface OpenRouterServer { models: OpenRouterModel[] }
@@ -604,7 +735,8 @@ useOpenRouter(enabled: boolean): UseQueryResult<OpenRouterServer, Error>
 
 // web/src/lib/aiSettingsForm.ts
 // AiSettingsForm gains categorization_engine: CategorizationEngine,
-// openrouter_categorization_model: string, openrouter_categorization_threshold: string
+// openrouter_categorization_model: string ('' when none saved; sent as null),
+// openrouter_categorization_threshold: string
 
 // web/src/test/helpers.tsx
 anOpenRouterServer(overrides?), anOpenRouterModel(overrides?) // aPreferences gains the new fields
@@ -627,8 +759,9 @@ anOpenRouterServer(overrides?), anOpenRouterModel(overrides?) // aPreferences ga
    `VideoCategorizer::categorize(video)` → `prepare`:
    - Checks unchanged (AI/categorization on, summary Done, owner categorizes,
      pending non-empty, nothing pending marks it Done as today).
-   - `categorization_engine == Decisions`: no `preferences.connection()`,
-     `call = CategorizationCall::decisions(&preferences.openrouter, prompt)`,
+   - `categorization_engine == Decisions`: no `preferences.connection()`;
+     `preferences.openrouter.categorization_model` `None` → `Skip::Unavailable`
+     (+6 h, no request); else `call = CategorizationCall::decisions(&model, prompt)`,
      `thinking = false`.
    - `check_server`: `decision_repository.find()`. Error tagged
      `DecisionEngineUnavailable` or the saved model absent from `models` →
@@ -645,23 +778,37 @@ anOpenRouterServer(overrides?), anOpenRouterModel(overrides?) // aPreferences ga
      category rejected `Retryable`; any other error (429, 5xx) → `Stop::Server`
      → failed attempt.
    - Reply: log the call (video, categories, input/output tokens, seconds, cost
-     when reported). Per question: `Some(p)` → `CategorizationAnswer { belongs:
-     p >= preferences.openrouter.categorization_threshold.value(), reason:
-     format!("{p:.2}") }` → `store` (verdict model = call model, reason =
-     probability text); `None` → rejected `Retryable`, reason `its answer isn't
-     usable`. In the fallback each rejected category is asked alone in one more
+     when reported). Per question: `Some(p)` →
+     `VideoCategoryVerdict::decided(video.id, category.id, p, threshold, &call.model, now)`
+     (`yes` when `p >= threshold.value()` unrounded, else `no`; `probability:
+     Some(p)`, `reason: None`) → `apply_verdict_if` like a chat verdict, logging
+     the probability in place of the reason; `None` → rejected `Retryable`,
+     reason `its answer isn't usable`. In the fallback each rejected category is asked alone in one more
      decision request, same run; no retry without thinking. Still rejected →
      `ask_each` counts one failed attempt (`Retrying`), or on the 11th `Failed`
      and a `failed` verdict per pending category, as today.
    - Chat engine: existing path unchanged (Ollama/Anthropic).
-3. **Save.** `PATCH /api/preferences` → DTO parses `CategorizationEngine::new`,
-   `CategorizationModel::new`, `Threshold::new` → `PreferencesUpdater::update`:
+3. **Save and threshold re-score.** `PATCH /api/preferences` → DTO parses
+   `CategorizationEngine::new`, `CategorizationModel::new` (absent keeps,
+   null clears, string sets), `Threshold::new` → `PreferencesUpdater::update`:
    - `stored.apply(change, anthropic_available, openrouter_available)` rejects
-     `categorization_engine == Some(Decisions)` without a key; turning decisions
-     on adds no Ollama URL requirement.
+     an unknown engine, `categorization_engine == Some(Decisions)` without a
+     key, `Decisions` without a model when the change sets the engine to
+     `Decisions` or leaves categorization on with it (`Pick a decision model`),
+     and a bad model/threshold; turning decisions on adds no Ollama URL
+     requirement.
    - Save, then existing resets when `changes_categorization` (now includes
      engine and OpenRouter settings) → failed verdicts deleted, categorizations
      Pending.
+   - When `stored.openrouter.categorization_threshold !=
+     updated.openrouter.categorization_threshold`, call
+     `video_category_assigner.rescore_decision_verdicts(updated threshold)`
+     after the reset: under the category lock,
+     `verdict_repository.find_with_probability()`, each verdict
+     `rescored(threshold)`; save those whose `verdict` changed; update
+     memberships of the changed videos (`desired_for_videos` +
+     `save_and_announce`) so videos enter or leave categories immediately. No
+     decision API call, no categorization queued.
    - Returns `ResolvedPreferences::new(.., anthropic_available, openrouter_available)`.
 4. **Read and startup.** `GET /api/preferences` → `PreferencesSearcher::get()` →
    `ResolvedPreferences`. `serve` → `openrouter_config()` →
@@ -675,45 +822,52 @@ anOpenRouterServer(overrides?), anOpenRouterModel(overrides?) // aPreferences ga
 ### 1. Behaviour tests
 
 HTTP `src/application/http/llm/tests.rs`:
-1. `it_should_list_openrouter_decision_models_in_the_listed_order`: with a key and a fake listing `typesafe/jev-1.14` then `perplexity/pplx-decider-flash-v1.3:free`, `GET /api/llm/openrouter` answers 200 with both in that order, each `name`, `display_name`, `context_window`.
+1. `it_should_list_openrouter_decision_models_in_the_listed_order`: with a key and a fake listing `nace-ai/drex-max-v2` then `perplexity/pplx-decider-flash-v1.3:free`, `GET /api/llm/openrouter` answers 200 with both in that order, each `name`, `display_name`, `context_window`.
 2. `it_should_answer_404_when_openrouter_isnt_configured`: without a key, 404 with `OpenRouter isn't configured: set YARRTUBE_OPENROUTER_API_KEY`.
 3. `it_should_answer_502_when_openrouter_cant_be_reached`: failing fake, 502 with `Could not reach OpenRouter: connection refused`.
 
 HTTP `src/application/http/preferences/tests.rs`:
-4. `it_should_read_the_decision_defaults_and_availability`: `categorization_engine` `chat`, model `typesafe/jev-1.14`, threshold `0.55`, `openrouter_available` follows the key.
-5. `it_should_save_the_decisions_engine_and_settings`: with a key, patching engine, model and threshold saves them and leaves Ollama, Anthropic and summary settings untouched.
-6. `it_should_reject_the_decisions_engine_without_a_key`: 400 `Set YARRTUBE_OPENROUTER_API_KEY to use decision models`, nothing saved.
-7. `it_should_reject_an_unknown_engine`: 400 `Categorization engine must be "chat" or "decisions" (got "magic")`.
-8. `it_should_reject_a_blank_decision_model`: 400 `Categorization model must be named (got "")`.
-9. `it_should_reject_a_threshold_out_of_range`: 400 `Threshold must be between 0 and 1 (got 1.5)`.
-10. `it_should_ignore_a_sent_openrouter_available`: without a key, a patch with `openrouter_available: true` still reads `false`.
-11. `it_should_reset_failed_verdicts_when_the_engine_changes`: a `failed` verdict is deleted and the categorization is Pending.
-12. `it_should_reset_failed_verdicts_when_the_decision_model_changes`: same, only when the model changes.
-13. `it_should_reset_failed_verdicts_when_the_decision_threshold_changes`: same, only when the threshold changes.
+4. `it_should_read_the_decision_defaults_and_availability`: `categorization_engine` `chat`, `openrouter_categorization_model` `null`, threshold `0.55`, `openrouter_available` follows the key.
+5. `it_should_save_the_decisions_engine_and_settings`: with a key, patching engine, model `nace-ai/drex-max-v2` and threshold saves them and leaves Ollama, Anthropic and summary settings untouched.
+6. `it_should_reject_the_decisions_engine_without_a_key`: with a model in the patch, 400 `Set YARRTUBE_OPENROUTER_API_KEY to use decision models`, nothing saved.
+7. `it_should_reject_the_decisions_engine_without_a_model`: with a key, engine `chat` and model `null`, patching engine `decisions` → 400 `Pick a decision model`, nothing saved.
+8. `it_should_reject_categorization_on_with_decisions_without_a_model`: stored engine `decisions`, categorization off and model `null`, patching `categorization_enabled` `true` → 400 `Pick a decision model`, nothing saved.
+9. `it_should_allow_clearing_the_decision_model_while_categorization_is_off`: stored engine `decisions`, categorization off and model `nace-ai/drex-max-v2`, patching model `null` → 200 and `null`.
+10. `it_should_reject_an_unknown_engine`: 400 `Categorization engine must be "chat" or "decisions" (got "magic")`.
+11. `it_should_reject_a_blank_decision_model`: 400 `Categorization model must be named (got "")`.
+12. `it_should_reject_a_threshold_out_of_range`: 400 `Threshold must be between 0 and 1 (got 1.5)`.
+13. `it_should_ignore_a_sent_openrouter_available`: without a key, a patch with `openrouter_available: true` still reads `false`.
+14. `it_should_reset_failed_verdicts_when_the_engine_changes`: a `failed` verdict is deleted and the categorization is Pending.
+15. `it_should_reset_failed_verdicts_when_the_decision_model_changes`: same, only when the model changes.
+16. `it_should_reset_failed_verdicts_when_the_decision_threshold_changes`: same, only when the threshold changes.
+17. `it_should_move_a_video_out_of_a_category_when_the_threshold_is_raised`: a video with a `yes` decision verdict probability `0.60` at threshold `0.55` is in "Tech"; patching threshold `0.70` flips the verdict to `no` (probability `0.60`, reason `None`, same model and decided_at) and removes the membership at once, with no API call.
+18. `it_should_move_a_video_into_a_category_when_the_threshold_is_lowered`: a video with a `no` decision verdict probability `0.60` at threshold `0.70` is outside "Tech"; patching threshold `0.55` flips the verdict to `yes` (probability `0.60`, reason `None`) and adds the membership at once, with no API call.
 
 Task `src/application/tasks/categorize_video_task/tests.rs`:
-14. `it_should_categorize_with_the_decision_model`: engine decisions, fake lists `typesafe/jev-1.14`, one decide request with model `typesafe/jev-1.14`, state and questions; probabilities 0.55 → `yes` reason `0.55`, 0.54 → `no` reason `0.54`, verdict model stored; no chat calls.
-15. `it_should_round_the_stored_probability_to_two_decimals`: 0.9945 at 0.55 → `yes` reason `0.99`.
-16. `it_should_build_one_question_per_category_from_the_rules_and_prompt`: rules after `Rules:`, category description and the ask in `instructions`; `Belongs:` and `Does not belong:` texts as `criteria`.
-17. `it_should_put_the_whole_prompt_in_instructions_without_belongs_lines`: prompt without those lines → whole AI prompt in `instructions`, `criteria` None.
-18. `it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading`: saved prompt without `Rules:` → whole saved prompt in each question.
-19. `it_should_suffix_colliding_question_keys`: "AI News" and "AI news" → `ai_news` and `ai_news_2`.
-20. `it_should_ask_a_refused_question_alone_and_store_the_others`: main request answers `sicilian` 0.91 and `tech` refusal → `sicilian` verdict stored, second request has `tech` only; refused again → Retrying with 1 attempt, no `failed` verdict.
-21. `it_should_fall_back_per_category_when_the_decision_request_is_rejected`: fake returns `DecisionCallRejected` for the multi-category request → one request per category, same run, verdicts stored, no retry without thinking.
-22. `it_should_count_a_rejected_single_decision_request_as_a_failed_attempt`: one pending category, fake returns `DecisionCallRejected` → Retrying with 1 attempt, category pending, no `failed` verdict.
-23. `it_should_give_up_on_the_eleventh_failed_decision_categorization`: 10 failed attempts, single category rejected → Failed, `failed` verdict, not in the category.
-24. `it_should_wait_when_openrouter_is_unavailable_for_categorization`: fake `unreachable()` on find and a `DecisionEngineUnavailable` reply on decide in another case → no verdict stored, status and attempts unchanged, `RetryAt` +6h.
-25. `it_should_wait_when_the_decision_model_isnt_listed`: fake lists another model → no decide call, status and attempts unchanged, `RetryAt` +6h.
-26. `it_should_count_a_decision_server_fault_as_a_failed_attempt`: fake returns a plain error (429/503) → Retrying with 1 attempt.
-27. `it_should_log_the_decision_verdict_with_its_probability`: captured info lines include the video, category, `yes` and `0.97`, and the call's tokens.
+19. `it_should_categorize_with_the_decision_model`: engine decisions with model `nace-ai/drex-max-v2`, fake lists it, one decide request with model, state and questions; probabilities 0.55 → `yes`, 0.54 → `no` and 0.9945 → `yes`, each verdict stores the unrounded probability and no reason, with the model stored; no chat calls.
+20. `it_should_wait_when_no_decision_model_is_saved`: stored engine decisions with `openrouter_categorization_model` `None` → no find or decide call, status and attempts unchanged, `RetryAt` +6h, no verdict.
+21. `it_should_build_one_question_per_category_from_the_rules_and_prompt`: rules after `Rules:`, category description and the ask in `instructions`; `Belongs:` and `Does not belong:` texts as `criteria`.
+22. `it_should_put_the_whole_prompt_in_instructions_without_belongs_lines`: prompt without those lines → whole AI prompt in `instructions`, `criteria` None.
+23. `it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading`: saved prompt without `Rules:` → whole saved prompt in each question.
+24. `it_should_suffix_colliding_question_keys`: "AI News" and "AI news" → `ai_news` and `ai_news_2`.
+25. `it_should_ask_a_refused_question_alone_and_store_the_others`: main request answers `sicilian` 0.91 and `tech` refusal → `sicilian` verdict stored, second request has `tech` only; refused again → Retrying with 1 attempt, no `failed` verdict.
+26. `it_should_fall_back_per_category_when_the_decision_request_is_rejected`: fake returns `DecisionCallRejected` for the multi-category request → one request per category, same run, verdicts stored, no retry without thinking.
+27. `it_should_count_a_rejected_single_decision_request_as_a_failed_attempt`: one pending category, fake returns `DecisionCallRejected` → Retrying with 1 attempt, category pending, no `failed` verdict.
+28. `it_should_give_up_on_the_eleventh_failed_decision_categorization`: 10 failed attempts, single category rejected → Failed, `failed` verdict, not in the category.
+29. `it_should_wait_when_openrouter_is_unavailable_for_categorization`: fake `unreachable()` on find and a `DecisionEngineUnavailable` reply on decide in another case → no verdict stored, status and attempts unchanged, `RetryAt` +6h.
+30. `it_should_wait_when_the_decision_model_isnt_listed`: fake lists another model → no decide call, status and attempts unchanged, `RetryAt` +6h.
+31. `it_should_count_a_decision_server_fault_as_a_failed_attempt`: fake returns a plain error (429/503) → Retrying with 1 attempt.
+32. `it_should_log_the_decision_verdict_with_its_probability`: captured info lines include the video, category, `yes` and `0.97`, and the call's tokens.
 
 Web `web/src/components/AiSettingsView.test.tsx`:
-28. `it hides the decision engine option without an OpenRouter key`: saved chat, `openrouter_available` false → no "Decision model" option.
-29. `it saves only categorization_engine when switching to the decision model and shows its settings`: with a key, selects "Decision model", saves only `categorization_engine`, card shows Model, Threshold, Prompt and hides the chat provider's model, effort, Advanced and thinking.
-30. `it lists OpenRouter decision models and marks a saved one not listed as (not available)`: mocked `GET /api/llm/openrouter` lists models; a saved unknown id shows `(not available)`.
-31. `it shows a text field for the decision model when the OpenRouter check fails`.
-32. `it saves only the changed threshold and rejects one out of range`: 0.7 patches only `openrouter_categorization_threshold`; 1.5 stops the save with `Threshold must be between 0 and 1 (got 1.5)`.
-33. `it says the key isn't set when the decisions engine is saved without one`: decisions saved, `openrouter_available` false → notice `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and only "Chat model".
+33. `it hides the decision engine option without an OpenRouter key`: saved chat, `openrouter_available` false → no "Decision model" option.
+34. `it saves the decision engine and picked model and shows its settings`: with a key, selects "Decision model", picks `nace-ai/drex-max-v2` and saves → PATCH sends `categorization_engine` `decisions` and `openrouter_categorization_model` `nace-ai/drex-max-v2`; card shows Model, Threshold, Prompt and hides the chat provider's model, effort, Advanced and thinking.
+35. `it shows the daemon message when saving decisions without a model`: selects "Decision model" with no saved model and activates "Save changes"; PATCH answered 400 `Pick a decision model` → bar says `Pick a decision model`.
+36. `it lists OpenRouter decision models with a placeholder when none is saved`: `GET /api/llm/openrouter` lists models, saved model `null` → list in order with `Pick a model` selected.
+37. `it marks a saved decision model not listed as (not available)`: saved unknown id shown at the end `(not available)` and selected.
+38. `it shows a text field for the decision model when the OpenRouter check fails`: failed check → text field holding the saved model, empty when none is saved.
+39. `it saves only the changed threshold and rejects one out of range`: 0.7 patches only `openrouter_categorization_threshold`; 1.5 stops the save with `Threshold must be between 0 and 1 (got 1.5)`.
+40. `it says the key isn't set when the decisions engine is saved without one`: decisions saved, `openrouter_available` false → notice `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and only "Chat model".
 
 ### 2. Infrastructure tests
 
@@ -740,3 +894,7 @@ Web `web/src/components/AiSettingsView.test.tsx`:
 `SqlitePreferencesRepository`:
 17. `it_should_round_trip_the_engine_and_openrouter_settings`.
 18. `it_should_read_preferences_without_engine_or_openrouter_keys_as_their_defaults`.
+
+`SqliteVideoCategoryVerdictRepository`:
+19. `it_should_round_trip_the_probability_and_keep_the_reason_null`: a decision verdict saves probability `0.97` with `reason` `None` and reads back unchanged; a chat verdict keeps `probability` `None`.
+20. `it_should_read_only_verdicts_with_a_probability`: `find_with_probability()` returns decision verdicts and excludes chat, failed and user verdicts.

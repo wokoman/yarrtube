@@ -15,8 +15,10 @@ that call can't answer. See the Anthropic and batch entries below.
 `low`**, same prompt and batching: 8 of 9 categories pass. See the
 [2026-11-13 entry](#2026-11-13--anthropic--claude-haiku-5-5-with---batch-effort-low).
 
-**On OpenRouter Decisions (eval only): `typesafe/jev-1.14` at threshold
-0.55**, 9 of 9 categories pass. See the [2026-12-15 entry](#2026-12-15--decisions-api--one-noul-question-per-category-14-models).
+**On OpenRouter Decisions (`add-decision-models`): the eval's pick is
+`typesafe/jev-1.14` at threshold 0.55**, 9 of 9 categories pass; the app ships
+no default model (picked from OpenRouter's list) and defaults the threshold to
+0.55. See the [2026-12-15 entry](#2026-12-15--decisions-api--one-noul-question-per-category-14-models).
 The same model through Radius (`--provider radius`, eval only) agrees with
 OpenRouter on 521 of 522 verdicts at 0.55 and passes 8 of 9 (9 of 9 at 0.60).
 
