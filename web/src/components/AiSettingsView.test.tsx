@@ -1177,6 +1177,18 @@ describe('AiSettingsView', () => {
     expect(model).toHaveValue('old/model')
   })
 
+  it('it shows a text field for the decision model when the OpenRouter check fails', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions(),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': { status: 502, error: 'down' },
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('textbox', { name: 'Categorization model' })
+    expect(model).toHaveValue('nace-ai/drex-max-v2')
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
