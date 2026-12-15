@@ -2827,6 +2827,35 @@ fn it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading() {
     assert_eq!(question.criteria, None);
 }
 
+#[test]
+fn it_should_suffix_colliding_question_keys() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let (upper, lower) = (
+        prompted_category("AI-News"),
+        prompted_category("AI News"),
+    );
+    seed(&db, &video, &[&upper, &lower]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[("ai_news", Some(0.9)), ("ai_news_2", Some(0.1))]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let requests = decision.requests();
+    let keys = requests[0]
+        .questions
+        .iter()
+        .map(|question| question.key.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec!["ai_news", "ai_news_2"]);
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
