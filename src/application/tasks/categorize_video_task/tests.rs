@@ -2813,6 +2813,7 @@ fn it_should_suffix_colliding_question_keys() {
 fn it_should_ask_a_refused_question_alone_and_store_the_others() {
     let db = TestDatabase::new();
     let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
     let video = summarized_video();
     let (sicilian, tech) = (prompted_category("Sicilian"), prompted_category("Tech"));
     seed(&db, &video, &[&sicilian, &tech]);
@@ -2854,6 +2855,21 @@ fn it_should_ask_a_refused_question_alone_and_store_the_others() {
             .find_many(std::slice::from_ref(&video.id))
             .unwrap(),
         vec![decision_verdict(&video, &sicilian, Verdict::Yes, 0.91)]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Retrying,
+                attempts: RetryAttempts {
+                    failed: 1,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video
+        })
     );
 }
 

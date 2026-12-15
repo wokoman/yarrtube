@@ -1189,6 +1189,18 @@ describe('AiSettingsView', () => {
     expect(model).toHaveValue('nace-ai/drex-max-v2')
   })
 
+  it('it shows an empty text field when no decision model is saved and the OpenRouter check fails', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_categorization_model: null }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': { status: 502, error: 'down' },
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('textbox', { name: 'Categorization model' })
+    expect(model).toHaveValue('')
+  })
+
   it('it saves only the changed threshold and rejects one out of range', async () => {
     const saved = onDecisions()
     const fetchMock = mockApi({
