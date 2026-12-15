@@ -588,6 +588,32 @@ mod tests {
         assert_eq!(reply.thinking, "Another thought.");
     }
 
+    #[test]
+    fn it_should_report_a_length_finish_as_stopped_at_the_limit() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_body(
+                r#"{"choices":[{"message":{"content":"Three"},"finish_reason":"length"}],"usage":{"prompt_tokens":900,"completion_tokens":16000}}"#,
+            )
+            .create();
+
+        let reply = repository(&server).chat(&chat()).unwrap();
+
+        assert_eq!(
+            reply,
+            LlmReply {
+                content: "Three".to_string(),
+                thinking: String::new(),
+                input_tokens: 900,
+                output_tokens: 16000,
+                stopped_at_limit: true,
+                refusal: None,
+                exceeded_context: false,
+            }
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
