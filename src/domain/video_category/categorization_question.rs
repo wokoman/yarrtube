@@ -54,7 +54,7 @@ impl VideoDetails {
     /// No description and no YouTube tags: nothing to judge from. Genre
     /// alone doesn't count.
     pub fn is_empty(&self) -> bool {
-        false
+        self.description.is_empty() && self.tags.is_empty()
     }
 }
 

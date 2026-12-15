@@ -190,6 +190,39 @@ fn it_should_categorize_a_video_without_subtitles_from_its_details() {
 }
 
 #[test]
+fn it_should_skip_a_video_without_subtitles_that_has_no_description_or_tags() {
+    let cases: [Option<(&str, &str)>; 2] = [None, Some(("", "Sports"))];
+
+    for case in cases {
+        let db = TestDatabase::new();
+        let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+        let video = uncaptioned_video();
+        if let Some((plot, genre)) = case {
+            seed_metadata_with(&db, &video, plot, Some(genre.to_string()), vec![]);
+        }
+        seed_without_summary(&db, &video, &[&prompted_category("Sicilian")]);
+        let task = categorize_video_task(&db, llm.clone());
+
+        let result = run(&task, &video);
+
+        assert_eq!(result, Ok(TaskOutcome::Done));
+        assert_eq!(llm.chats(), vec![]);
+        assert_eq!(
+            SqliteVideoCategoryVerdictRepository::new(db.database())
+                .find_many(std::slice::from_ref(&video.id))
+                .unwrap(),
+            vec![]
+        );
+        assert_eq!(
+            SqliteVideoRepository::new(db.database())
+                .find(&video.id)
+                .unwrap(),
+            Some(video)
+        );
+    }
+}
+
+#[test]
 fn it_should_store_a_yes_verdict_and_add_the_category_to_the_video() {
     let db = TestDatabase::new();
     let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
@@ -2779,18 +2812,34 @@ fn categorization_without_summary_on() -> Preferences {
 
 /// Stores `video`'s metadata with a description, a genre and YouTube tags.
 fn seed_metadata(db: &TestDatabase, video: &Video) {
+    seed_metadata_with(
+        db,
+        video,
+        "Three online games in the Najdorf Sicilian.",
+        Some("Sports".to_string()),
+        vec!["chess".to_string(), "sicilian".to_string()],
+    );
+}
+
+fn seed_metadata_with(
+    db: &TestDatabase,
+    video: &Video,
+    plot: &str,
+    genre: Option<String>,
+    tags: Vec<String>,
+) {
     let directory = tempfile::tempdir().unwrap();
     SqliteVideoMetadataRepository::new(db.database())
         .save(
             &video.id,
             &VideoMetadata::new(
                 "Crushing the Sicilian",
-                "Three online games in the Najdorf Sicilian.",
+                plot,
                 "Some Channel",
                 "Some Channel",
                 fixed_timestamp(),
-                Some("Sports".to_string()),
-                vec!["chess".to_string(), "sicilian".to_string()],
+                genre,
+                tags,
                 "yt1",
                 None,
                 "Crushing the Sicilian",
