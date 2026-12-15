@@ -11,7 +11,9 @@ import {
   useAnthropic,
   useCheckAnthropic,
   useCheckOllama,
+  useCheckOpenAi,
   useOllama,
+  useOpenAi,
   usePreferences,
   useSavePreferences,
 } from '@/api/queries'
@@ -20,6 +22,7 @@ import type {
   AnthropicServer,
   Effort,
   OllamaServer,
+  OpenAiServer,
   Preferences,
   PreferencesPatch,
 } from '@/api/types'
@@ -86,14 +89,32 @@ function AiSettings({ saved }: { saved: Preferences }) {
     setForm((current) => ({ ...current, [key]: value }))
   const aiOff = !form.ai_enabled
   const onAnthropic = form.ai_provider === 'anthropic'
-  // Saved before the key was removed: only Ollama can be picked now.
+  const onOpenAi = form.ai_provider === 'openai'
+  // Saved before the key or URL was removed: only what is available can be picked now.
   const keyRemoved = !saved.anthropic_available && saved.ai_provider === 'anthropic'
+  const urlRemoved = !saved.openai_available && saved.ai_provider === 'openai'
+  const providers = PROVIDERS.filter(
+    (provider) =>
+      provider.value === 'ollama' ||
+      (provider.value === 'anthropic' && saved.anthropic_available) ||
+      (provider.value === 'openai' && saved.openai_available),
+  )
   // Each provider keeps its own models: the fields edit the selected one's.
-  const summariesModelKey = onAnthropic ? 'anthropic_summaries_model' : 'summaries_model'
+  const summariesModelKey = onAnthropic
+    ? 'anthropic_summaries_model'
+    : onOpenAi
+      ? 'openai_summaries_model'
+      : 'summaries_model'
   const categorizationModelKey = onAnthropic
     ? 'anthropic_categorization_model'
-    : 'categorization_model'
-  const taggingModelKey = onAnthropic ? 'anthropic_tagging_model' : 'tagging_model'
+    : onOpenAi
+      ? 'openai_categorization_model'
+      : 'categorization_model'
+  const taggingModelKey = onAnthropic
+    ? 'anthropic_tagging_model'
+    : onOpenAi
+      ? 'openai_tagging_model'
+      : 'tagging_model'
   // Always shown, so turning summaries on doesn't reshape the page.
   const modelDisabled = aiOff || !form.summaries_enabled
   // Context length, temperature, thinking and the prompt: their defaults come
@@ -119,10 +140,16 @@ function AiSettings({ saved }: { saved: Preferences }) {
     saved.ai_provider === 'anthropic',
   )
   const { data: anthropic } = useAnthropic(saved.anthropic_available && anthropicModelsWanted)
+  // The OpenAI-compatible server's models, checked once saved as the provider or tested.
+  const checkOpenAi = useCheckOpenAi()
+  const [openAiModelsWanted, setOpenAiModelsWanted] = useState(saved.ai_provider === 'openai')
+  const { data: openai } = useOpenAi(saved.openai_available && openAiModelsWanted)
   const models = onAnthropic
     ? anthropic?.models.map((model) => model.name)
-    : server?.models.map((model) => model.name)
-  const missingModel = onAnthropic ? 'not available' : 'not installed'
+    : onOpenAi
+      ? openai?.models.map((model) => model.name)
+      : server?.models.map((model) => model.name)
+  const missingModel = onAnthropic || onOpenAi ? 'not available' : 'not installed'
   // Known only when the server lists the model; unknown, the switch shows.
   const modelCannotThink = (name: string) =>
     server?.models.find((model) => model.name === name)?.thinking === false
@@ -161,6 +188,17 @@ function AiSettings({ saved }: { saved: Preferences }) {
       const tested = await checkAnthropic()
       setAnthropicModelsWanted(true)
       setConnection({ ...NO_CHECK, message: anthropicConnectedMessage(tested) })
+    } catch (err) {
+      setConnection({ ...NO_CHECK, failed: true, message: errorMessage(err) })
+    }
+  }
+
+  const testOpenAi = async () => {
+    setConnection({ ...NO_CHECK, checking: true })
+    try {
+      const tested = await checkOpenAi()
+      setOpenAiModelsWanted(true)
+      setConnection({ ...NO_CHECK, message: openaiConnectedMessage(tested) })
     } catch (err) {
       setConnection({ ...NO_CHECK, failed: true, message: errorMessage(err) })
     }
@@ -236,14 +274,16 @@ function AiSettings({ saved }: { saved: Preferences }) {
             Anthropic needs an API key. Set YARRTUBE_ANTHROPIC_API_KEY and restart yarrtube.
           </p>
         )}
-        {(saved.anthropic_available || keyRemoved) && (
-          <ProviderChoice
-            providers={saved.anthropic_available ? PROVIDERS : OLLAMA_ONLY}
-            value={form.ai_provider}
-            onChange={(value) => set('ai_provider', value)}
-          />
+        {urlRemoved && (
+          <p className="text-sm text-destructive">
+            The OpenAI-compatible server needs a URL. Set YARRTUBE_OPENAI_API_URL and restart
+            yarrtube.
+          </p>
         )}
-        {!onAnthropic && (
+        {(saved.anthropic_available || saved.openai_available || keyRemoved || urlRemoved) && (
+          <ProviderChoice providers={providers} value={form.ai_provider} onChange={(value) => set('ai_provider', value)} />
+        )}
+        {!onAnthropic && !onOpenAi && (
           <Field id="ollama-url" label="Ollama URL">
             <div className="flex gap-2">
               <Input
@@ -264,13 +304,13 @@ function AiSettings({ saved }: { saved: Preferences }) {
             <ConnectionMessage connection={connection} />
           </Field>
         )}
-        {onAnthropic && (
+        {(onAnthropic || onOpenAi) && (
           <div className="flex flex-col gap-1.5">
             <Button
               variant="outline"
               className="self-start"
               disabled={connection.checking}
-              onClick={() => void testAnthropic()}
+              onClick={() => void (onAnthropic ? testAnthropic() : testOpenAi())}
             >
               Test connection
             </Button>
@@ -294,18 +334,26 @@ function AiSettings({ saved }: { saved: Preferences }) {
           id="summaries-model"
           models={models}
           missing={missingModel}
+          placeholder={onOpenAi ? 'Pick a model' : undefined}
           value={form[summariesModelKey]}
           disabled={modelDisabled}
           onChange={(value) => set(summariesModelKey, value)}
         />
         {form.summaries_enabled && (
           <>
-            {onAnthropic ? (
+            {onAnthropic || onOpenAi ? (
               <EffortField
                 name="Summaries effort"
-                value={form.anthropic_summaries_effort}
+                value={
+                  onAnthropic ? form.anthropic_summaries_effort : form.openai_summaries_effort
+                }
                 disabled={aiOff}
-                onChange={(value) => set('anthropic_summaries_effort', value)}
+                onChange={(value) =>
+                  set(
+                    onAnthropic ? 'anthropic_summaries_effort' : 'openai_summaries_effort',
+                    value,
+                  )
+                }
               />
             ) : (
               <>
@@ -396,18 +444,30 @@ function AiSettings({ saved }: { saved: Preferences }) {
             name="Categorization model"
             models={models}
             missing={missingModel}
+            placeholder={onOpenAi ? 'Pick a model' : undefined}
             value={form[categorizationModelKey]}
             disabled={aiOff || !categorizationOn}
             onChange={(value) => set(categorizationModelKey, value)}
           />
           {categorizationOn && (
             <>
-              {onAnthropic ? (
+              {onAnthropic || onOpenAi ? (
                 <EffortField
                   name="Categorization effort"
-                  value={form.anthropic_categorization_effort}
+                  value={
+                    onAnthropic
+                      ? form.anthropic_categorization_effort
+                      : form.openai_categorization_effort
+                  }
                   disabled={aiOff}
-                  onChange={(value) => set('anthropic_categorization_effort', value)}
+                  onChange={(value) =>
+                    set(
+                      onAnthropic
+                        ? 'anthropic_categorization_effort'
+                        : 'openai_categorization_effort',
+                      value,
+                    )
+                  }
                 />
               ) : (
                 <>
@@ -511,17 +571,23 @@ function AiSettings({ saved }: { saved: Preferences }) {
           name="Tagging model"
           models={models}
           missing={missingModel}
+          placeholder={onOpenAi ? 'Pick a model' : undefined}
           value={form[taggingModelKey]}
           disabled={aiOff || !form.tagging_enabled}
           onChange={(value) => set(taggingModelKey, value)}
         />
         {form.tagging_enabled &&
-          (onAnthropic ? (
+          (onAnthropic || onOpenAi ? (
             <EffortField
               name="Tagging effort"
-              value={form.anthropic_tagging_effort}
+              value={onAnthropic ? form.anthropic_tagging_effort : form.openai_tagging_effort}
               disabled={aiOff}
-              onChange={(value) => set('anthropic_tagging_effort', value)}
+              onChange={(value) =>
+                set(
+                  onAnthropic ? 'anthropic_tagging_effort' : 'openai_tagging_effort',
+                  value,
+                )
+              }
             />
           ) : (
             <Field id="tagging-context-length" label="Context length">
@@ -617,9 +683,13 @@ const PROVIDERS: Provider[] = [
     label: 'Anthropic',
     description: 'Claude models in the cloud. Fast and accurate, billed per token to your API key.',
   },
+  {
+    value: 'openai',
+    label: 'OpenAI-compatible',
+    description:
+      'Any server with an OpenAI-compatible API: OpenRouter, vLLM, LM Studio, LiteLLM.',
+  },
 ]
-
-const OLLAMA_ONLY = PROVIDERS.filter((provider) => provider.value === 'ollama')
 
 /** "Model": the server's models when known, otherwise a text field. */
 function ModelField({
@@ -627,6 +697,7 @@ function ModelField({
   name,
   models,
   missing,
+  placeholder,
   value,
   disabled,
   onChange,
@@ -637,6 +708,8 @@ function ModelField({
   models: string[] | undefined
   /** How a selected model the provider doesn't have is marked. */
   missing: string
+  /** Shown as the empty choice while no model is saved. */
+  placeholder?: string
   value: string
   disabled: boolean
   onChange: (value: string) => void
@@ -652,7 +725,7 @@ function ModelField({
           onChange={(event) => onChange(event.target.value)}
           className={SELECT_CLASS}
         >
-          {modelOptions(models, value, missing).map((option) => (
+          {modelOptions(models, value, missing, placeholder).map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -835,6 +908,10 @@ function connectedMessage(server: OllamaServer): string {
 
 function anthropicConnectedMessage(server: AnthropicServer): string {
   return `Connected to Anthropic, ${modelCount(server.models.length)}`
+}
+
+function openaiConnectedMessage(server: OpenAiServer): string {
+  return `Connected to the OpenAI-compatible server, ${modelCount(server.models.length)}`
 }
 
 function modelCount(count: number): string {

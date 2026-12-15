@@ -10,6 +10,7 @@ import {
   aVideo,
   anAnthropicServer,
   anOllamaServer,
+  anOpenAiServer,
   mockApi,
   renderWithProviders,
 } from '@/test/helpers'
@@ -114,7 +115,20 @@ describe('AiSettingsView', () => {
     )
   })
 
-  it('hides the provider choice without an Anthropic key', async () => {
+it('offers OpenAI-compatible only when a URL is set', async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({ openai_available: true }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const openAi = await screen.findByRole('radio', { name: 'OpenAI-compatible' })
+    expect(openAi).toHaveAccessibleDescription(
+      'Any server with an OpenAI-compatible API: OpenRouter, vLLM, LM Studio, LiteLLM.',
+    )
+    expect(screen.queryByRole('radio', { name: 'Anthropic' })).not.toBeInTheDocument()
+  })
+
+    it('hides the provider choice without an Anthropic key', async () => {
     mockApi({ 'GET /api/preferences': aPreferences({ anthropic_available: false }) })
     renderWithProviders(<AiSettingsView />)
 
