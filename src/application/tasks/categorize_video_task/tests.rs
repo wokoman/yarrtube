@@ -2856,6 +2856,52 @@ fn it_should_suffix_colliding_question_keys() {
     assert_eq!(keys, vec!["ai_news", "ai_news_2"]);
 }
 
+#[test]
+fn it_should_ask_a_refused_question_alone_and_store_the_others() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let (sicilian, tech) = (prompted_category("Sicilian"), prompted_category("Tech"));
+    seed(&db, &video, &[&sicilian, &tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(vec![
+            decision_reply(&[("sicilian", Some(0.91)), ("tech", None)]),
+            decision_reply(&[("tech", None)]),
+        ]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::minutes(10),
+            reason: "the model couldn't answer for Tech (its answer isn't usable)".to_string(),
+        })
+    );
+    let requests = decision.requests();
+    let keys = requests
+        .iter()
+        .map(|request| {
+            request
+                .questions
+                .iter()
+                .map(|question| question.key.as_str())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec![vec!["sicilian", "tech"], vec!["tech"]]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![decision_verdict(&video, &sicilian, Verdict::Yes, 0.91)]
+    );
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
