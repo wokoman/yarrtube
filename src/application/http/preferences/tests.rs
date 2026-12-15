@@ -2277,6 +2277,28 @@ async fn it_should_save_the_decisions_engine_and_settings() {
     );
 }
 
+#[tokio::test]
+async fn it_should_reject_the_decisions_engine_without_a_key() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), false);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Set YARRTUBE_OPENROUTER_API_KEY to use decision models"
+        ))
+    );
+    assert_eq!(repository.find().unwrap(), None);
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
