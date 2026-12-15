@@ -44,18 +44,20 @@ impl CategorizationCall {
         }
     }
 
-    /// The saved OpenAI-compatible settings with the shared `prompt` and the
-    /// model's `context_window` as the server listed it.
+    /// The saved OpenAI-compatible settings with the shared `prompt`, for the
+    /// model as the server listed it.
     pub fn openai(
         model: impl Into<String>,
         settings: &OpenAiSettings,
         prompt: CategorizationPrompt,
-        context_window: Option<u32>,
+        listed: &LlmModel,
     ) -> Self {
         Self {
             model: model.into(),
             prompt,
-            context_length: ContextLength::of_window(context_window.or(Some(UNLISTED_WINDOW))),
+            context_length: ContextLength::of_window(
+                listed.context_window.or(Some(UNLISTED_WINDOW)),
+            ),
             temperature: 0.0,
             effort: settings.categorization_effort,
         }

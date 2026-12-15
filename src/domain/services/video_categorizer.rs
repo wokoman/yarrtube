@@ -304,17 +304,7 @@ impl VideoCategorizer {
             AiProvider::Anthropic => CategorizationCall::anthropic(
                 &preferences.anthropic,
                 settings.effective_prompt(),
-                &LlmModel {
-                    name: preferences
-                        .anthropic
-                        .categorization_model
-                        .as_str()
-                        .to_string(),
-                    display_name: None,
-                    size_bytes: None,
-                    thinking: false,
-                    context_window: None,
-                },
+                &LlmModel::unlisted(preferences.anthropic.categorization_model.as_str()),
             ),
             AiProvider::OpenAi => {
                 let Some(model) = preferences.openai.categorization_model.as_ref() else {
@@ -326,7 +316,7 @@ impl VideoCategorizer {
                     model.as_str(),
                     &preferences.openai,
                     settings.effective_prompt(),
-                    None,
+                    &LlmModel::unlisted(model.as_str()),
                 )
             }
         })
@@ -373,12 +363,7 @@ impl VideoCategorizer {
                     ..
                 } = call;
                 CategorizationJob {
-                    call: CategorizationCall::openai(
-                        model_id,
-                        &preferences.openai,
-                        prompt,
-                        model.context_window,
-                    ),
+                    call: CategorizationCall::openai(model_id, &preferences.openai, prompt, model),
                     thinking: false,
                     preferences,
                     connection,

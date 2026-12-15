@@ -15,3 +15,16 @@ pub struct LlmModel {
     /// `max_input_tokens`).
     pub context_window: Option<u32>,
 }
+
+impl LlmModel {
+    /// A saved model before its provider lists it: only its name is known.
+    pub fn unlisted(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            display_name: None,
+            size_bytes: None,
+            thinking: false,
+            context_window: None,
+        }
+    }
+}
