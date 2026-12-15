@@ -741,6 +741,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_an_unknown_model_as_unreachable() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(404)
+            .with_body(r#"{"error":{"message":"model: deepseek-v4-flash"}}"#)
+            .create();
+
+        assert_eq!(
+            repository(&server)
+                .chat(&chat())
+                .map_err(|e| (e.is::<LlmServerUnreachable>(), format!("{e:#}"))),
+            Err((
+                true,
+                "the LLM provider is unavailable: OpenAI-compatible server answered 404 Not Found: model: deepseek-v4-flash".to_string()
+            ))
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
