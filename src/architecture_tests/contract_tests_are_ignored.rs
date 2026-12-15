@@ -15,7 +15,11 @@ pub const RULE: Rule = Rule {
     convention: "Convention: doc/DEVELOPMENT.md (Contract tests)",
 };
 
-const CONTRACT_MODULES: [&str; 2] = ["youtube_contract_tests", "anthropic_contract_tests"];
+const CONTRACT_MODULES: [&str; 3] = [
+    "youtube_contract_tests",
+    "anthropic_contract_tests",
+    "openai_contract_tests",
+];
 
 pub fn violations(files: &[SourceFile]) -> Vec<Violation> {
     files

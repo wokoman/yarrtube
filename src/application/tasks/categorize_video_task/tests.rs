@@ -2615,6 +2615,65 @@ fn it_should_wait_when_the_anthropic_categorization_model_isnt_listed() {
 }
 
 /// The run's summary lines among captured lines.
+#[test]
+fn it_should_categorize_with_the_openai_model_effort_and_schema() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let names = NINE_CATEGORIES;
+    let llm = openai_replying(vec![reply(&answers(&names.map(|name| (name, NO))))]);
+    let video = summarized_video();
+    let categories = names.map(prompted_category);
+    seed(&db, &video, &categories.each_ref());
+    let preferences = openai_categorization_on();
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            openai: OpenAiSettings {
+                categorization_effort: Effort::High,
+                ..preferences.openai.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        llm.chats()
+            .iter()
+            .map(|chat| (
+                chat.model.as_str(),
+                chat.effort,
+                chat.context_length,
+                chat.max_output_tokens,
+                chat.thinking,
+                chat.format
+                    .as_ref()
+                    .map(|schema| schema["required"].clone()),
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            "deepseek-v4.1-flash",
+            Effort::High,
+            131_072,
+            12285,
+            false,
+            Some(serde_json::json!(names)),
+        )]
+    );
+    assert_eq!(llm.connections(), vec![LlmConnection::OpenAi]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        by_category(categories.each_ref().map(|category| VideoCategoryVerdict {
+            model: Some("deepseek-v4.1-flash".to_string()),
+            ..ai_verdict(&video, category, Verdict::No, "A chess game.")
+        }))
+    );
+}
+
 fn summary_lines(lines: &[String]) -> Vec<String> {
     lines
         .iter()
@@ -2994,65 +3053,6 @@ fn anthropic_categorization_on() -> Preferences {
         ollama_url: None,
         ..categorization_on()
     }
-}
-
-#[test]
-fn it_should_categorize_with_the_openai_model_effort_and_schema() {
-    let db = TestDatabase::new();
-    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
-    let names = NINE_CATEGORIES;
-    let llm = openai_replying(vec![reply(&answers(&names.map(|name| (name, NO))))]);
-    let video = summarized_video();
-    let categories = names.map(prompted_category);
-    seed(&db, &video, &categories.each_ref());
-    let preferences = openai_categorization_on();
-    SqlitePreferencesRepository::new(db.database())
-        .save(&Preferences {
-            openai: OpenAiSettings {
-                categorization_effort: Effort::High,
-                ..preferences.openai.clone()
-            },
-            ..preferences
-        })
-        .unwrap();
-    let task = categorize_video_task(&db, llm.clone());
-
-    let result = run(&task, &video);
-
-    assert_eq!(result, Ok(TaskOutcome::Done));
-    assert_eq!(
-        llm.chats()
-            .iter()
-            .map(|chat| (
-                chat.model.as_str(),
-                chat.effort,
-                chat.context_length,
-                chat.max_output_tokens,
-                chat.thinking,
-                chat.format
-                    .as_ref()
-                    .map(|schema| schema["required"].clone()),
-            ))
-            .collect::<Vec<_>>(),
-        vec![(
-            "deepseek-v4.1-flash",
-            Effort::High,
-            131_072,
-            12285,
-            false,
-            Some(serde_json::json!(names)),
-        )]
-    );
-    assert_eq!(llm.connections(), vec![LlmConnection::OpenAi]);
-    assert_eq!(
-        verdict_repository
-            .find_many(std::slice::from_ref(&video.id))
-            .unwrap(),
-        by_category(categories.each_ref().map(|category| VideoCategoryVerdict {
-            model: Some("deepseek-v4.1-flash".to_string()),
-            ..ai_verdict(&video, category, Verdict::No, "A chess game.")
-        }))
-    );
 }
 
 /// AI and categorization on, with OpenAI-compatible and no Ollama URL.
