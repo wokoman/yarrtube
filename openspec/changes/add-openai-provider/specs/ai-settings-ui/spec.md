@@ -90,8 +90,8 @@ While the OpenAI-compatible provider is selected, activating "Test connection" S
 ### Requirement: OpenAI-Compatible Model Picker
 While the OpenAI-compatible provider is selected, in each of the Summaries, Categorization and Tagging sections, when the server's models are known, "Model" SHALL list their ids in the order the daemon gives, with a `Pick a model` placeholder while none is saved; a saved id not in the list SHALL still be listed, marked `(not available)`. When the models are unknown, "Model" SHALL be a text field. On load with the provider saved, the page SHALL check the server once to fetch its models.
 
-#### Scenario: Models listed, none picked
-- **WHEN** a user selects "OpenAI-compatible" and the server lists `deepseek-v4.1-flash` and `glm-5.3-flash`
+#### Scenario: Models listed after testing the connection
+- **WHEN** a user selects "OpenAI-compatible", activates "Test connection" and the server lists `deepseek-v4.1-flash` and `glm-5.3-flash`
 - **THEN** each "Model" lists `deepseek-v4.1-flash` then `glm-5.3-flash` and shows `Pick a model`
 
 #### Scenario: Retired model

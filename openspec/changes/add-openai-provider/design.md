@@ -151,7 +151,7 @@ pub enum AiProvider { #[default] Ollama, Anthropic, OpenAi }
 // src/domain/preferences/openai_settings.rs
 /// How each AI feature calls the OpenAI-compatible server. No default model:
 /// ids depend on the server. The prompts are shared with Ollama.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OpenAiSettings {
     pub summaries_model: Option<SummaryModel>,
     pub summaries_effort: Effort,
@@ -164,7 +164,8 @@ pub struct OpenAiSettings {
 
 ```rust
 // src/domain/preferences/provider_availability.rs
-/// Which cloud providers the daemon was started with credentials for.
+/// Which providers the environment configures: an Anthropic key, an
+/// OpenAI-compatible URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ProviderAvailability { pub anthropic: bool, pub openai: bool }
 ```
@@ -182,7 +183,7 @@ impl Preferences {
     // changes_summaries / changes_categorization / changes_tagging compare `openai` too
 }
 
-// src/domain/preferences/preferences_change.rs: + openai_{summaries,categorization,tagging}_model: Option<Option<_>>,
+// src/domain/preferences/preferences_change.rs: + openai_{summaries,categorization,tagging}_model: Option<_> (a saved model can't be unset),
 //                                                 + openai_{summaries,categorization,tagging}_effort: Option<Effort>
 // src/domain/preferences/resolved_preferences.rs: `anthropic_available: bool` -> `available: ProviderAvailability`
 // PreferencesUpdater::new, PreferencesSearcher::new, LlmServerSearcher::new: `anthropic_available: bool` -> `ProviderAvailability`
@@ -190,12 +191,12 @@ impl Preferences {
 
 ```rust
 // src/domain/services/video_summarizer.rs (private)
-const OPENAI_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
+const HOSTED_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
 impl SummaryCall { fn openai(model: &SummaryModel, settings: &OpenAiSettings, listed: &LlmModel) -> Self; }
 
 // src/domain/video_category/categorization_call.rs
 impl CategorizationCall {
-    pub fn openai(model: &CategorizationModel, settings: &OpenAiSettings,
+    pub fn openai(model: impl Into<String>, settings: &OpenAiSettings,
                   prompt: CategorizationPrompt, listed: &LlmModel) -> Self;
 }
 
@@ -211,7 +212,7 @@ pub const UNLISTED_WINDOW: u32 = 32_768;
 
 ```rust
 // src/infrastructure/repositories/openai_llm_server_repository.rs
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct OpenAiConfig {
     /// Base URL with `/v1`, trailing slash trimmed.
     pub api_url: String,
@@ -247,7 +248,7 @@ pub struct InfrastructureContainer { /* .. */ pub available: ProviderAvailabilit
 
 // src/serve.rs
 /// `YARRTUBE_OPENAI_API_URL` (non-empty) plus optional `YARRTUBE_OPENAI_API_KEY`.
-fn openai_config() -> Option<OpenAiConfig>;
+fn openai_config() -> anyhow::Result<Option<OpenAiConfig>>;
 ```
 
 ```rust
