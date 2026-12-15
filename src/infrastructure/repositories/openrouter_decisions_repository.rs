@@ -597,4 +597,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn it_should_report_a_capability_bad_request_as_rejected() {
+        let mut server = mockito::Server::new();
+        let _decisions = server
+            .mock("POST", "/decisions")
+            .with_status(400)
+            .with_body(error_body("Invalid question type: noul is not supported by this model"))
+            .create();
+
+        let error = repository(&server)
+            .decide(&request(vec![question("tech", None)]))
+            .unwrap_err();
+
+        assert!(error.is::<DecisionCallRejected>(), "{error:#}");
+    }
+
 }
