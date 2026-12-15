@@ -1757,6 +1757,26 @@ async fn it_should_ignore_a_sent_anthropic_available() {
 }
 
 #[tokio::test]
+async fn it_should_ignore_a_sent_openai_available() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = preferences_updater(&db, repository.clone());
+    let request: UpdatePreferencesRequest =
+        serde_json::from_value(serde_json::json!({"openai_available": true})).unwrap();
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            openai_available: false,
+            ..all_on_response()
+        })
+    );
+    assert_eq!(repository.find().unwrap(), Some(Preferences::default()));
+}
+
+#[tokio::test]
 async fn it_should_reset_failed_summaries_when_the_provider_changes() {
     let requests = [
         UpdatePreferencesRequest {
