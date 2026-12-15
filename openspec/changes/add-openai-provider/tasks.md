@@ -59,7 +59,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 - [x] 3.7 `it_should_report_a_length_finish_as_stopped_at_the_limit`
 - [x] 3.8 `it_should_report_a_refusal_or_content_filter_as_refused`
 - [x] 3.9 `it_should_report_an_empty_answer_as_refused`
-- [ ] 3.10 `it_should_report_context_length_exceeded_as_refused_as_too_long`
+- [x] 3.10 `it_should_report_context_length_exceeded_as_refused_as_too_long`
 - [ ] 3.11 `it_should_report_another_bad_request_as_refused`
 - [ ] 3.12 `it_should_report_a_rejected_key_or_spent_credit_as_unreachable`: 401, 402, 403.
 - [ ] 3.13 `it_should_report_an_unknown_model_as_unreachable`: 404.

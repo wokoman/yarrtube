@@ -669,6 +669,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn it_should_report_context_length_exceeded_as_refused_as_too_long() {
+        let mut server = mockito::Server::new();
+        let _completion = server
+            .mock("POST", "/v1/chat/completions")
+            .with_status(400)
+            .with_body(
+                r#"{"error":{"message":"This model's maximum context length is 32768 tokens","type":"invalid_request_error","code":"context_length_exceeded"}}"#,
+            )
+            .create();
+
+        assert_eq!(
+            repository(&server).chat(&chat()).unwrap(),
+            LlmReply::refused_as_too_long("This model's maximum context length is 32768 tokens")
+        );
+    }
+
     fn repository(server: &mockito::Server) -> OpenAiLlmServerRepository {
         OpenAiLlmServerRepository::new(OpenAiConfig {
             api_url: format!("{}/v1", server.url()),
