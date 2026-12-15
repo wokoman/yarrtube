@@ -3,8 +3,9 @@ use std::fmt;
 
 #[derive(Debug)]
 pub enum ReadLlmServerError {
-    /// Anthropic was asked for without a key.
-    NotConfigured,
+    /// A provider was asked for without what it needs: Anthropic without a
+    /// key, the OpenAI-compatible server without a URL.
+    NotConfigured(LlmConnection),
     Unreachable {
         connection: LlmConnection,
         source: anyhow::Error,
@@ -14,10 +15,15 @@ pub enum ReadLlmServerError {
 impl fmt::Display for ReadLlmServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotConfigured => write!(
+            Self::NotConfigured(LlmConnection::Anthropic) => write!(
                 f,
                 "Anthropic isn't configured: set YARRTUBE_ANTHROPIC_API_KEY"
             ),
+            Self::NotConfigured(LlmConnection::OpenAi) => write!(
+                f,
+                "The OpenAI-compatible server isn't configured: set YARRTUBE_OPENAI_API_URL"
+            ),
+            Self::NotConfigured(LlmConnection::Ollama(_)) => write!(f, "Ollama isn't configured"),
             Self::Unreachable {
                 connection: LlmConnection::Ollama(url),
                 source,
@@ -26,6 +32,13 @@ impl fmt::Display for ReadLlmServerError {
                 connection: LlmConnection::Anthropic,
                 source,
             } => write!(f, "Could not reach Anthropic: {source:#}"),
+            Self::Unreachable {
+                connection: LlmConnection::OpenAi,
+                source,
+            } => write!(
+                f,
+                "Could not reach the OpenAI-compatible server: {source:#}"
+            ),
         }
     }
 }

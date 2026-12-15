@@ -26,6 +26,7 @@ use crate::infrastructure::infrastructure_container::{
 use crate::infrastructure::repositories::anthropic_llm_server_repository::{
     AnthropicApiKey, AnthropicConfig,
 };
+use crate::infrastructure::repositories::openai_llm_server_repository::OpenAiConfig;
 use crate::infrastructure::repositories::plex_library_repository::{
     HttpPlexLibraryRepository, PlexConfig, PlexLibraryRepository,
 };
@@ -184,6 +185,7 @@ pub(crate) fn build_infrastructure() -> Result<InfrastructureContainer> {
         avatars_path: avatars_path(),
         ytdlp_path: target_path(),
         anthropic: anthropic_config(),
+        openai: openai_config(),
     })
 }
 
@@ -471,6 +473,19 @@ fn anthropic_config_from(
     })
 }
 
+/// `YARRTUBE_OPENAI_API_URL` (non-empty) plus optional
+/// `YARRTUBE_OPENAI_API_KEY`.
+fn openai_config() -> Option<OpenAiConfig> {
+    openai_config_from(
+        non_empty_env("YARRTUBE_OPENAI_API_URL"),
+        non_empty_env("YARRTUBE_OPENAI_API_KEY"),
+    )
+}
+
+fn openai_config_from(_api_url: Option<String>, _api_key: Option<String>) -> Option<OpenAiConfig> {
+    None
+}
+
 fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
@@ -652,7 +667,7 @@ fn api_services(
         preferences_searcher: PreferencesSearcher::new(
             infrastructure.preferences_repository.clone(),
             infrastructure.category_repository.clone(),
-            infrastructure.anthropic_available,
+            infrastructure.available,
         ),
         preferences_updater: PreferencesUpdater::new(
             infrastructure.preferences_repository.clone(),
@@ -662,13 +677,13 @@ fn api_services(
             infrastructure.category_lock.clone(),
             infrastructure.category_repository.clone(),
             categorization_resetter(infrastructure),
-            infrastructure.anthropic_available,
+            infrastructure.available,
             plex_label_syncer,
             tag_backfiller(infrastructure),
         ),
         llm_server_searcher: LlmServerSearcher::new(
             infrastructure.llm_server_repository.clone(),
-            infrastructure.anthropic_available,
+            infrastructure.available,
         ),
         video_category_choice_searcher: VideoCategoryChoiceSearcher::new(
             infrastructure.video_repository.clone(),
@@ -1908,6 +1923,7 @@ mod tests {
             avatars_path: unique_temp_dir("serve-registry-avatars"),
             ytdlp_path: PathBuf::from("yt-dlp"),
             anthropic: None,
+            openai: None,
         })
         .unwrap()
     }

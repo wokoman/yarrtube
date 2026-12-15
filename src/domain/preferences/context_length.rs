@@ -9,6 +9,9 @@ const AUTO_MIN: u32 = 4096;
 const AUTO_TOKENS_PER_CATEGORY: u32 = 1820;
 const AUTO_STEP: u32 = 1024;
 const INPUT_BUDGET_OF_DEFAULT: u32 = 9000;
+/// The context assumed when the server lists no window for the model.
+#[allow(dead_code)]
+pub const UNLISTED_WINDOW: u32 = 32_768;
 
 /// How many tokens the model reads at once (Ollama's `num_ctx`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

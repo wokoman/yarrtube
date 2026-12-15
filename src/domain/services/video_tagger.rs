@@ -152,6 +152,10 @@ impl VideoTagger {
         match preferences.ai_provider {
             AiProvider::Ollama => TaggingCall::ollama(&preferences.tagging),
             AiProvider::Anthropic => TaggingCall::anthropic(&preferences.anthropic),
+            AiProvider::OpenAi => {
+                let model = preferences.openai.tagging_model.clone().unwrap_or_default();
+                TaggingCall::openai(&model, &preferences.openai)
+            }
         }
     }
 

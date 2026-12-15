@@ -3,6 +3,7 @@ use crate::domain::llm_server::{
 };
 use crate::infrastructure::repositories::anthropic_llm_server_repository::AnthropicLlmServerRepository;
 use crate::infrastructure::repositories::ollama_llm_server_repository::OllamaLlmServerRepository;
+use crate::infrastructure::repositories::openai_llm_server_repository::OpenAiLlmServerRepository;
 
 /// Port to the LLM provider AI features run on.
 pub trait LlmServerRepository: Send + Sync {
@@ -18,14 +19,21 @@ pub struct RoutingLlmServerRepository {
     ollama: OllamaLlmServerRepository,
     /// `None` without `YARRTUBE_ANTHROPIC_API_KEY`: Anthropic is unavailable.
     anthropic: Option<AnthropicLlmServerRepository>,
+    /// `None` without `YARRTUBE_OPENAI_API_URL`: the server is unavailable.
+    openai: Option<OpenAiLlmServerRepository>,
 }
 
 impl RoutingLlmServerRepository {
     pub fn new(
         ollama: OllamaLlmServerRepository,
         anthropic: Option<AnthropicLlmServerRepository>,
+        openai: Option<OpenAiLlmServerRepository>,
     ) -> Self {
-        Self { ollama, anthropic }
+        Self {
+            ollama,
+            anthropic,
+            openai,
+        }
     }
 }
 
@@ -34,6 +42,13 @@ impl LlmServerRepository for RoutingLlmServerRepository {
         match connection {
             LlmConnection::Ollama(url) => self.ollama.find(url),
             LlmConnection::Anthropic => self.anthropic()?.find(),
+            LlmConnection::OpenAi => {
+                let _ = self.openai()?;
+                Err(
+                    anyhow::anyhow!("the OpenAI-compatible server isn't wired yet")
+                        .context(LlmServerUnreachable),
+                )
+            }
         }
     }
 
@@ -41,6 +56,13 @@ impl LlmServerRepository for RoutingLlmServerRepository {
         match connection {
             LlmConnection::Ollama(url) => self.ollama.chat(url, chat),
             LlmConnection::Anthropic => self.anthropic()?.chat(chat),
+            LlmConnection::OpenAi => {
+                let _ = self.openai()?;
+                Err(
+                    anyhow::anyhow!("the OpenAI-compatible server isn't wired yet")
+                        .context(LlmServerUnreachable),
+                )
+            }
         }
     }
 }
@@ -50,6 +72,14 @@ impl RoutingLlmServerRepository {
     fn anthropic(&self) -> anyhow::Result<&AnthropicLlmServerRepository> {
         self.anthropic.as_ref().ok_or_else(|| {
             anyhow::anyhow!("YARRTUBE_ANTHROPIC_API_KEY isn't set").context(LlmServerUnreachable)
+        })
+    }
+
+    /// The OpenAI-compatible adapter, or an unavailable provider without a
+    /// URL.
+    fn openai(&self) -> anyhow::Result<&OpenAiLlmServerRepository> {
+        self.openai.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("YARRTUBE_OPENAI_API_URL isn't set").context(LlmServerUnreachable)
         })
     }
 }
@@ -183,7 +213,8 @@ mod tests {
             .mock("POST", "/api/chat")
             .with_body(r#"{"message": {"content": "Three games."}, "done_reason": "stop"}"#)
             .create();
-        let repository = RoutingLlmServerRepository::new(OllamaLlmServerRepository::new(), None);
+        let repository =
+            RoutingLlmServerRepository::new(OllamaLlmServerRepository::new(), None, None);
 
         let reply = repository.chat(
             &LlmConnection::Ollama(OllamaUrl::new(ollama.url()).unwrap()),
@@ -212,6 +243,7 @@ mod tests {
                 api_url: anthropic.url(),
                 api_key: AnthropicApiKey::new("sk-ant-test".to_string()),
             })),
+            None,
         );
 
         let reply = repository.chat(&LlmConnection::Anthropic, &chat());
@@ -225,7 +257,8 @@ mod tests {
 
     #[test]
     fn it_should_report_anthropic_without_a_key_as_unreachable() {
-        let repository = RoutingLlmServerRepository::new(OllamaLlmServerRepository::new(), None);
+        let repository =
+            RoutingLlmServerRepository::new(OllamaLlmServerRepository::new(), None, None);
 
         let checked = repository
             .find(&LlmConnection::Anthropic)

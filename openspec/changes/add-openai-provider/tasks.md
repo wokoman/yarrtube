@@ -4,7 +4,7 @@ Test endpoint: oddin-llm (`https://llm.oddin.gg/v1`, `deepseek-v4.1-flash`) for 
 
 ## 1. Walking skeleton
 
-- [ ] 1.1 Create every type and signature from design.md's Types & Signatures in the files it names, and wire them end to end. Bodies return trivial values; no `todo!()`. Done when `cargo build` succeeds and `scripts/run-tests.sh --lint --web --rust` passes with no new tests. The pieces:
+- [x] 1.1 Create every type and signature from design.md's Types & Signatures in the files it names, and wire them end to end. Bodies return trivial values; no `todo!()`. Done when `cargo build` succeeds and `scripts/run-tests.sh --lint --web --rust` passes with no new tests. The pieces:
   - **Domain.** `LlmConnection::OpenAi`, `AiProvider::OpenAi`, `OpenAiSettings`, `ProviderAvailability`, `ReadLlmServerError::NotConfigured(LlmConnection)`, `UNLISTED_WINDOW`.
   - **Preferences.** `Preferences.openai`, `apply(change, ProviderAvailability)`, the new `PreferencesChange` fields, `ResolvedPreferences.available`.
   - **Services.** `SummaryCall::openai`, `CategorizationCall::openai`, `TaggingCall::openai`, the `OpenAi` arms; `ProviderAvailability` through `LlmServerSearcher`, `PreferencesSearcher`, `PreferencesUpdater`.

@@ -22,6 +22,8 @@ import type {
   NewForYouVideo,
   AnthropicModel,
   AnthropicServer,
+  OpenAiModel,
+  OpenAiServer,
   OllamaServer,
   PlaylistListItem,
   PlexConnection,
@@ -425,6 +427,13 @@ export function aPreferences(overrides: Partial<Preferences> = {}): Preferences 
     anthropic_summaries_effort: 'low',
     anthropic_categorization_model: 'claude-haiku-5-5',
     anthropic_categorization_effort: 'low',
+    openai_available: false,
+    openai_summaries_model: null,
+    openai_summaries_effort: 'low',
+    openai_categorization_model: null,
+    openai_categorization_effort: 'low',
+    openai_tagging_model: null,
+    openai_tagging_effort: 'low',
     plex_playlist_watched: 'keep',
     plex_playlist_order: 'newest_first',
     ...overrides,
@@ -510,6 +519,24 @@ export function anAnthropicServer(overrides: Partial<AnthropicServer> = {}): Ant
     models: [
       anAnthropicModel({ name: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5' }),
       anAnthropicModel(),
+    ],
+    ...overrides,
+  }
+}
+
+export function anOpenAiModel(overrides: Partial<OpenAiModel> = {}): OpenAiModel {
+  return {
+    name: 'deepseek-v4.1-flash',
+    context_window: 163840,
+    ...overrides,
+  }
+}
+
+export function anOpenAiServer(overrides: Partial<OpenAiServer> = {}): OpenAiServer {
+  return {
+    models: [
+      anOpenAiModel(),
+      anOpenAiModel({ name: 'glm-5.3-flash', context_window: 1048576 }),
     ],
     ...overrides,
   }

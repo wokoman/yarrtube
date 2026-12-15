@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::llm_server::{LlmModel, LlmServer};
+use crate::domain::preferences::ProviderAvailability;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
 use dto::{AnthropicModelResponse, OllamaModelResponse};
 use std::sync::Arc;
@@ -25,7 +26,7 @@ async fn it_should_list_ollama_models_at_the_llm_path() {
             },
         ],
     }));
-    let llm_server_searcher = LlmServerSearcher::new(repository, false);
+    let llm_server_searcher = LlmServerSearcher::new(repository, ProviderAvailability::default());
     let query = ollama_query();
 
     let response = get(llm_server_searcher, query).await;
@@ -56,7 +57,7 @@ async fn it_should_return_no_models_if_none_installed() {
         version: Some("0.40.13".to_string()),
         models: vec![],
     }));
-    let llm_server_searcher = LlmServerSearcher::new(repository, false);
+    let llm_server_searcher = LlmServerSearcher::new(repository, ProviderAvailability::default());
     let query = ollama_query();
 
     let response = get(llm_server_searcher, query).await;
@@ -98,8 +99,10 @@ async fn it_should_fail_if_the_url_is_not_http() {
 
 #[tokio::test]
 async fn it_should_fail_if_ollama_is_unreachable() {
-    let llm_server_searcher =
-        LlmServerSearcher::new(Arc::new(FakeLlmServerRepository::failing()), false);
+    let llm_server_searcher = LlmServerSearcher::new(
+        Arc::new(FakeLlmServerRepository::failing()),
+        ProviderAvailability::default(),
+    );
     let query = ollama_query();
 
     let response = get(llm_server_searcher, query).await;
@@ -122,7 +125,13 @@ async fn it_should_list_anthropic_models_in_the_listed_order() {
             anthropic_model("claude-haiku-5-5", "Claude Haiku 5.5"),
         ],
     }));
-    let llm_server_searcher = LlmServerSearcher::new(repository, true);
+    let llm_server_searcher = LlmServerSearcher::new(
+        repository,
+        ProviderAvailability {
+            anthropic: true,
+            openai: false,
+        },
+    );
 
     let response = anthropic(llm_server_searcher).await;
 
@@ -152,7 +161,7 @@ async fn it_should_answer_404_when_anthropic_isnt_configured() {
             version: None,
             models: vec![anthropic_model("claude-haiku-5-5", "Claude Haiku 5.5")],
         })),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = anthropic(llm_server_searcher).await;
@@ -168,8 +177,13 @@ async fn it_should_answer_404_when_anthropic_isnt_configured() {
 
 #[tokio::test]
 async fn it_should_answer_502_when_anthropic_cant_be_reached() {
-    let llm_server_searcher =
-        LlmServerSearcher::new(Arc::new(FakeLlmServerRepository::failing()), true);
+    let llm_server_searcher = LlmServerSearcher::new(
+        Arc::new(FakeLlmServerRepository::failing()),
+        ProviderAvailability {
+            anthropic: true,
+            openai: false,
+        },
+    );
 
     let response = anthropic(llm_server_searcher).await;
 
@@ -195,7 +209,10 @@ async fn get(
 /// server is down, so a request that wrongly got through would fail with
 /// another error instead of passing.
 fn any_llm_server_searcher() -> LlmServerSearcher {
-    LlmServerSearcher::new(Arc::new(FakeLlmServerRepository::failing()), false)
+    LlmServerSearcher::new(
+        Arc::new(FakeLlmServerRepository::failing()),
+        ProviderAvailability::default(),
+    )
 }
 
 fn ollama_query() -> OllamaQuery {

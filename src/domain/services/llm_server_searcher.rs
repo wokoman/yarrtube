@@ -1,4 +1,5 @@
 use crate::domain::llm_server::{LlmConnection, LlmServer, ReadLlmServerError};
+use crate::domain::preferences::ProviderAvailability;
 use crate::infrastructure::repositories::llm_server_repository::LlmServerRepository;
 use std::sync::Arc;
 
@@ -6,14 +7,14 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct LlmServerSearcher {
     repository: Arc<dyn LlmServerRepository>,
-    anthropic_available: bool,
+    available: ProviderAvailability,
 }
 
 impl LlmServerSearcher {
-    pub fn new(repository: Arc<dyn LlmServerRepository>, anthropic_available: bool) -> Self {
+    pub fn new(repository: Arc<dyn LlmServerRepository>, available: ProviderAvailability) -> Self {
         Self {
             repository,
-            anthropic_available,
+            available,
         }
     }
 }
@@ -28,8 +29,13 @@ pub trait LlmServerSearcherApi: Send + Sync {
 
 impl LlmServerSearcherApi for LlmServerSearcher {
     fn get(&self, connection: LlmConnection) -> Result<LlmServer, ReadLlmServerError> {
-        if connection == LlmConnection::Anthropic && !self.anthropic_available {
-            return Err(ReadLlmServerError::NotConfigured);
+        let configured = match connection {
+            LlmConnection::Anthropic => self.available.anthropic,
+            LlmConnection::OpenAi => self.available.openai,
+            LlmConnection::Ollama(_) => true,
+        };
+        if !configured {
+            return Err(ReadLlmServerError::NotConfigured(connection));
         }
         let server = self.repository.find(&connection).map_err(|source| {
             ReadLlmServerError::Unreachable {
@@ -40,6 +46,7 @@ impl LlmServerSearcherApi for LlmServerSearcher {
         Ok(match connection {
             LlmConnection::Ollama(_) => Self::sorted_by_name(server),
             LlmConnection::Anthropic => server,
+            LlmConnection::OpenAi => server,
         })
     }
 }

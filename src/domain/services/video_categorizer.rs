@@ -316,6 +316,25 @@ impl VideoCategorizer {
                     context_window: None,
                 },
             ),
+            AiProvider::OpenAi => {
+                let model = preferences
+                    .openai
+                    .categorization_model
+                    .clone()
+                    .unwrap_or_default();
+                CategorizationCall::openai(
+                    &model,
+                    &preferences.openai,
+                    settings.effective_prompt(),
+                    &LlmModel {
+                        name: model.as_str().to_string(),
+                        display_name: None,
+                        size_bytes: None,
+                        thinking: false,
+                        context_window: None,
+                    },
+                )
+            }
         })
     }
 
@@ -336,6 +355,24 @@ impl VideoCategorizer {
                 thinking: false,
                 ..job
             },
+            AiProvider::OpenAi => {
+                let model_id = job
+                    .preferences
+                    .openai
+                    .categorization_model
+                    .clone()
+                    .unwrap_or_default();
+                CategorizationJob {
+                    call: CategorizationCall::openai(
+                        &model_id,
+                        &job.preferences.openai,
+                        job.call.prompt.clone(),
+                        model,
+                    ),
+                    thinking: false,
+                    ..job
+                }
+            }
         }
     }
 

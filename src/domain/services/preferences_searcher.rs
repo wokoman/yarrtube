@@ -1,4 +1,6 @@
-use crate::domain::preferences::{Preferences, ReadPreferencesError, ResolvedPreferences};
+use crate::domain::preferences::{
+    Preferences, ProviderAvailability, ReadPreferencesError, ResolvedPreferences,
+};
 use crate::infrastructure::repositories::sqlite_category_repository::CategoryRepository;
 use crate::infrastructure::repositories::sqlite_preferences_repository::PreferencesRepository;
 use std::sync::Arc;
@@ -8,19 +10,19 @@ use std::sync::Arc;
 pub struct PreferencesSearcher {
     repository: Arc<dyn PreferencesRepository>,
     category_repository: Arc<dyn CategoryRepository>,
-    anthropic_available: bool,
+    available: ProviderAvailability,
 }
 
 impl PreferencesSearcher {
     pub fn new(
         repository: Arc<dyn PreferencesRepository>,
         category_repository: Arc<dyn CategoryRepository>,
-        anthropic_available: bool,
+        available: ProviderAvailability,
     ) -> Self {
         Self {
             repository,
             category_repository,
-            anthropic_available,
+            available,
         }
     }
 }
@@ -56,7 +58,7 @@ impl PreferencesSearcher {
         Ok(ResolvedPreferences::new(
             preferences,
             &categories,
-            self.anthropic_available,
+            self.available,
         ))
     }
 }

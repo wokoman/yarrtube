@@ -3,8 +3,8 @@ use crate::domain::llm_server::{
     Effort, LlmChat, LlmConnection, LlmModel, LlmServerUnreachable, MIN_CHAT_TIMEOUT,
 };
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, ContextLength, Preferences, SummaryModel, SummaryPrompt,
-    SummarySettings,
+    AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
+    SummaryPrompt, SummarySettings,
 };
 use crate::domain::services::{
     VideoOwnerFinder, VideoOwnerFinderApi, VideoUpdater, VideoUpdaterApi,
@@ -74,6 +74,19 @@ impl SummaryCall {
             model: settings.summaries_model.clone(),
             context_length: ContextLength::of_window(listed.context_window),
             max_output_tokens: ANTHROPIC_SUMMARY_MAX_OUTPUT_TOKENS,
+            temperature: 0.0,
+            thinking: false,
+            effort: settings.summaries_effort,
+        }
+    }
+
+    /// The saved OpenAI-compatible settings, for the model as the server
+    /// `listed` it.
+    fn openai(model: &SummaryModel, settings: &OpenAiSettings, _listed: &LlmModel) -> Self {
+        Self {
+            model: model.clone(),
+            context_length: ContextLength::default(),
+            max_output_tokens: 0,
             temperature: 0.0,
             thinking: false,
             effort: settings.summaries_effort,
@@ -276,6 +289,12 @@ impl VideoSummarizer {
                 let settings = &preferences.anthropic;
                 let listed = self.check_server(connection, &settings.summaries_model)?;
                 Ok(SummaryCall::anthropic(settings, &listed))
+            }
+            AiProvider::OpenAi => {
+                let settings = &preferences.openai;
+                let model = settings.summaries_model.clone().unwrap_or_default();
+                let listed = self.check_server(connection, &model)?;
+                Ok(SummaryCall::openai(&model, settings, &listed))
             }
         }
     }

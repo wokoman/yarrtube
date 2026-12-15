@@ -15,6 +15,7 @@ import type {
   PlaylistListItem,
   PlaylistPreview,
   AnthropicServer,
+  OpenAiServer,
   OllamaServer,
   PlexStatus,
   PlexSyncKind,
@@ -118,6 +119,11 @@ export function fetchOllama(url: string): Promise<OllamaServer> {
 /** Checks Anthropic with the daemon's key and lists the models it can use. */
 export function fetchAnthropic(): Promise<AnthropicServer> {
   return request('/llm/anthropic')
+}
+
+/** Checks the OpenAI-compatible server with the daemon's URL and lists its models. */
+export function fetchOpenAi(): Promise<OpenAiServer> {
+  return request('/llm/openai')
 }
 
 /**

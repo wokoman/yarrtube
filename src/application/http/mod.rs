@@ -158,6 +158,7 @@ pub fn api_router(api_services: ApiServices) -> Router {
         .route("/version", get(version::get_version))
         .route("/llm/ollama", get(llm::get_ollama))
         .route("/llm/anthropic", get(llm::get_anthropic))
+        .route("/llm/openai", get(llm::get_openai))
         .route(
             "/preferences",
             get(preferences::get_preferences).patch(preferences::update_preferences),

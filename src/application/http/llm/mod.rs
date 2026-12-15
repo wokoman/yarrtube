@@ -8,7 +8,7 @@ use crate::domain::services::{LlmServerSearcher, LlmServerSearcherApi};
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use dto::{AnthropicResponse, OllamaQuery, OllamaResponse};
+use dto::{AnthropicResponse, OllamaQuery, OllamaResponse, OpenAiResponse};
 
 const MISSING_OLLAMA_URL: &str = "Ollama URL must be stated (missing)";
 
@@ -32,9 +32,18 @@ pub async fn get_anthropic(
     Ok(Json(AnthropicResponse::from(server)))
 }
 
+pub async fn get_openai(
+    State(llm_server_searcher): State<LlmServerSearcher>,
+) -> Result<Json<OpenAiResponse>, ApiError> {
+    let server = run_blocking(move || llm_server_searcher.get(LlmConnection::OpenAi))
+        .await?
+        .map_err(read_llm_server_error)?;
+    Ok(Json(OpenAiResponse::from(server)))
+}
+
 fn read_llm_server_error(error: ReadLlmServerError) -> ApiError {
     match error {
-        e @ ReadLlmServerError::NotConfigured => ApiError::new(StatusCode::NOT_FOUND, e),
+        e @ ReadLlmServerError::NotConfigured(_) => ApiError::new(StatusCode::NOT_FOUND, e),
         e @ ReadLlmServerError::Unreachable { .. } => ApiError::new(StatusCode::BAD_GATEWAY, e),
     }
 }

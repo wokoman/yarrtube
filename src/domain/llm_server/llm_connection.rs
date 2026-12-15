@@ -5,6 +5,7 @@ use super::OllamaUrl;
 pub enum LlmConnection {
     Ollama(OllamaUrl),
     Anthropic,
+    OpenAi,
 }
 
 impl LlmConnection {
@@ -13,6 +14,7 @@ impl LlmConnection {
         match self {
             Self::Ollama(_) => format!("{model} isn't installed on Ollama"),
             Self::Anthropic => format!("{model} isn't listed by Anthropic"),
+            Self::OpenAi => format!("{model} isn't listed by the OpenAI-compatible server"),
         }
     }
 }

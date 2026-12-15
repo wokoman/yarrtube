@@ -1,6 +1,6 @@
 use super::{
-    AiProvider, AnthropicSettings, CategorizationSettings, PlexPlaylistSettings, PreferencesChange,
-    SummarySettings, TaggingSettings, Theme,
+    AiProvider, AnthropicSettings, CategorizationSettings, OpenAiSettings, PlexPlaylistSettings,
+    PreferencesChange, ProviderAvailability, SummarySettings, TaggingSettings, Theme,
 };
 use crate::domain::llm_server::{LlmConnection, OllamaUrl};
 use crate::domain::shared::ValidationError;
@@ -22,6 +22,7 @@ pub struct Preferences {
     pub summaries: SummarySettings,
     pub categorization: CategorizationSettings,
     pub anthropic: AnthropicSettings,
+    pub openai: OpenAiSettings,
     pub tagging: TaggingSettings,
     pub plex_playlists: PlexPlaylistSettings,
 }
@@ -44,6 +45,7 @@ impl Default for Preferences {
             summaries: SummarySettings::default(),
             categorization: CategorizationSettings::default(),
             anthropic: AnthropicSettings::default(),
+            openai: OpenAiSettings::default(),
             tagging: TaggingSettings::default(),
             plex_playlists: PlexPlaylistSettings::default(),
         }
@@ -83,6 +85,7 @@ impl Preferences {
         match self.ai_provider {
             AiProvider::Ollama => self.ollama_url.clone().map(LlmConnection::Ollama),
             AiProvider::Anthropic => Some(LlmConnection::Anthropic),
+            AiProvider::OpenAi => Some(LlmConnection::OpenAi),
         }
     }
 
@@ -139,9 +142,9 @@ impl Preferences {
     pub fn apply(
         self,
         change: PreferencesChange,
-        anthropic_available: bool,
+        available: ProviderAvailability,
     ) -> Result<Self, ValidationError> {
-        self.ensure_anthropic_has_key(&change, anthropic_available)?;
+        self.ensure_anthropic_has_key(&change, available.anthropic)?;
         let summaries = SummarySettings {
             enabled: change.summaries_enabled.unwrap_or(self.summaries.enabled),
             model: change.summaries_model.unwrap_or(self.summaries.model),
@@ -224,6 +227,7 @@ impl Preferences {
                     .anthropic_tagging_effort
                     .unwrap_or(self.anthropic.tagging_effort),
             },
+            openai: self.openai,
             plex_playlists: PlexPlaylistSettings {
                 watched: change
                     .plex_playlist_watched

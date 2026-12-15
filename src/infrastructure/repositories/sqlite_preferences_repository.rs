@@ -1,9 +1,9 @@
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, CategorizationModel, CategorizationPrompt,
-    CategorizationSettings, ContextLength, PlaylistOrder, PlaylistWatched, PlexPlaylistSettings,
-    Preferences, SummaryModel, SummaryPrompt, SummarySettings, TaggingModel, TaggingSettings,
-    Temperature, Theme,
+    CategorizationSettings, ContextLength, OpenAiSettings, PlaylistOrder, PlaylistWatched,
+    PlexPlaylistSettings, Preferences, SummaryModel, SummaryPrompt, SummarySettings, TaggingModel,
+    TaggingSettings, Temperature, Theme,
 };
 use crate::infrastructure::shared::sqlite_connection::Database;
 use anyhow::Context;
@@ -101,6 +101,12 @@ struct StoredPreferences {
     tagging_context_length: Option<i64>,
     anthropic_tagging_model: Option<String>,
     anthropic_tagging_effort: Option<String>,
+    openai_summaries_model: Option<String>,
+    openai_summaries_effort: Option<String>,
+    openai_categorization_model: Option<String>,
+    openai_categorization_effort: Option<String>,
+    openai_tagging_model: Option<String>,
+    openai_tagging_effort: Option<String>,
     plex_playlist_watched: Option<String>,
     plex_playlist_order: Option<String>,
 }
@@ -169,6 +175,30 @@ impl From<&Preferences> for StoredPreferences {
             anthropic_tagging_effort: Some(
                 preferences.anthropic.tagging_effort.as_str().to_string(),
             ),
+            openai_summaries_model: preferences
+                .openai
+                .summaries_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openai_summaries_effort: Some(preferences.openai.summaries_effort.as_str().to_string()),
+            openai_categorization_model: preferences
+                .openai
+                .categorization_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openai_categorization_effort: Some(
+                preferences
+                    .openai
+                    .categorization_effort
+                    .as_str()
+                    .to_string(),
+            ),
+            openai_tagging_model: preferences
+                .openai
+                .tagging_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openai_tagging_effort: Some(preferences.openai.tagging_effort.as_str().to_string()),
             plex_playlist_watched: Some(preferences.plex_playlists.watched.as_str().to_string()),
             plex_playlist_order: Some(preferences.plex_playlists.order.as_str().to_string()),
         }
@@ -293,6 +323,29 @@ impl From<StoredPreferences> for Preferences {
                     .anthropic_tagging_effort
                     .and_then(|effort| Effort::new(&effort).ok())
                     .unwrap_or(defaults.anthropic.tagging_effort),
+            },
+            openai: OpenAiSettings {
+                summaries_model: stored
+                    .openai_summaries_model
+                    .and_then(|model| SummaryModel::new(model).ok()),
+                summaries_effort: stored
+                    .openai_summaries_effort
+                    .and_then(|effort| Effort::new(&effort).ok())
+                    .unwrap_or(defaults.openai.summaries_effort),
+                categorization_model: stored
+                    .openai_categorization_model
+                    .and_then(|model| CategorizationModel::new(model).ok()),
+                categorization_effort: stored
+                    .openai_categorization_effort
+                    .and_then(|effort| Effort::new(&effort).ok())
+                    .unwrap_or(defaults.openai.categorization_effort),
+                tagging_model: stored
+                    .openai_tagging_model
+                    .and_then(|model| TaggingModel::new(model).ok()),
+                tagging_effort: stored
+                    .openai_tagging_effort
+                    .and_then(|effort| Effort::new(&effort).ok())
+                    .unwrap_or(defaults.openai.tagging_effort),
             },
             plex_playlists: PlexPlaylistSettings {
                 watched: stored
