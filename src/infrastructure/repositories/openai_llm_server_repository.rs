@@ -72,7 +72,7 @@ impl OpenAiLlmServerRepository {
             .into_iter()
             .map(LlmModel::from)
             .collect::<Vec<_>>();
-        models.sort_by(|a, b| a.name.cmp(&b.name));
+        models.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         Ok(LlmServer {
             version: None,
             models,
@@ -101,7 +101,7 @@ impl OpenAiLlmServerRepository {
             let message = error.into_message();
             return Err(Self::answered(StatusCode::OK, &message));
         }
-        let Some(choice) = response.choices.unwrap_or_default().into_iter().next() else {
+        let Some(choice) = response.choices.into_iter().flatten().next() else {
             return Err(anyhow::anyhow!(
                 "OpenAI-compatible server answered without choices"
             ));
