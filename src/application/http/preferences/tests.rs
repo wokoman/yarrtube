@@ -2609,6 +2609,18 @@ async fn it_should_reset_failed_verdicts_when_the_decision_threshold_changes() {
 async fn it_should_move_a_video_out_of_a_category_when_the_threshold_is_raised() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.55).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
     let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
     let video_categories_repository = SqliteVideoCategoriesRepository::new(db.database());
     let category_id = CategoryId::new("tech").unwrap();
@@ -2705,6 +2717,110 @@ async fn it_should_move_a_video_into_a_category_when_the_threshold_is_lowered() 
             verdict_video_id(),
             vec![category.id.clone()],
         )]
+    );
+}
+
+#[tokio::test]
+async fn it_should_rescore_decision_verdicts_when_the_engine_becomes_decisions() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.70).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_categories_repository = SqliteVideoCategoriesRepository::new(db.database());
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    let category = seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::Yes, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    video_categories_repository
+        .save_many(&[VideoCategories::new(
+            verdict_video_id(),
+            vec![category.id.clone()],
+        )])
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::No,
+            ..stored
+        }]
+    );
+    assert_eq!(
+        video_categories_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![VideoCategories::none(verdict_video_id())]
+    );
+}
+
+#[tokio::test]
+async fn it_should_rescore_decision_verdicts_when_the_same_threshold_is_saved_again() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.70).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::Yes, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.70),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::No,
+            ..stored
+        }]
     );
 }
 

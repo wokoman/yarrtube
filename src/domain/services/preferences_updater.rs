@@ -1,5 +1,6 @@
 use crate::domain::preferences::{
-    Preferences, PreferencesChange, ResolvedPreferences, UpdatePreferencesError,
+    CategorizationEngine, Preferences, PreferencesChange, ResolvedPreferences,
+    UpdatePreferencesError,
 };
 use crate::domain::services::{
     CategorizationResetter, CategorizationResetterApi, PlexLabelSyncer, PlexLabelSyncerApi,
@@ -84,6 +85,11 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
         change: PreferencesChange,
     ) -> Result<ResolvedPreferences, UpdatePreferencesError> {
         let stored = self.stored()?;
+        // Also re-score when the request names either field so a retry after a
+        // failed re-score repairs the verdicts even though the stored values
+        // already changed on the first attempt.
+        let decides_rescore = change.categorization_engine.is_some()
+            || change.openrouter_categorization_threshold.is_some();
         let updated = stored
             .clone()
             .apply(change, self.anthropic_available, self.openrouter_available)
@@ -96,12 +102,15 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
                 .reset_failed_summaries(self.clock.now())
                 .map_err(UpdatePreferencesError::Repository)?;
         }
-        let threshold_changed = stored.openrouter.categorization_threshold
-            != updated.openrouter.categorization_threshold;
+        let rescore = updated.categorization_engine == CategorizationEngine::Decisions
+            && (decides_rescore
+                || stored.openrouter.categorization_threshold
+                    != updated.openrouter.categorization_threshold
+                || stored.categorization_engine != updated.categorization_engine);
         if stored.changes_categorization(&updated) {
             self.reset_failed_categorizations()?;
         }
-        if threshold_changed {
+        if rescore {
             self.video_category_assigner
                 .rescore_decision_verdicts(updated.openrouter.categorization_threshold)
                 .map_err(UpdatePreferencesError::Repository)?;
