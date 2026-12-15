@@ -300,7 +300,7 @@ impl Preferences {
         }
     }
 
-    /// With AI on OpenAI-compatible, every feature that is on needs a model:
+    /// With AI on OpenAI-compatible, every feature that can run needs a model:
     /// there is no default, ids depend on the server.
     fn ensure_openai_models(&self) -> Result<(), ValidationError> {
         if !self.ai_enabled || self.ai_provider != AiProvider::OpenAi {
@@ -308,15 +308,15 @@ impl Preferences {
         }
         let missing = [
             (
-                self.summaries.enabled && self.openai.summaries_model.is_none(),
+                self.summaries_available() && self.openai.summaries_model.is_none(),
                 "summaries",
             ),
             (
-                self.categorization.enabled && self.openai.categorization_model.is_none(),
+                self.categorization_available() && self.openai.categorization_model.is_none(),
                 "categorization",
             ),
             (
-                self.tagging.enabled && self.openai.tagging_model.is_none(),
+                self.tagging_available() && self.openai.tagging_model.is_none(),
                 "tagging",
             ),
         ]
