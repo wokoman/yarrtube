@@ -688,4 +688,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn it_should_report_a_rate_limit_or_server_error_as_a_server_fault() {
+        for (status, message) in [(429, "Rate limit exceeded"), (500, "Internal error"), (503, "Unavailable")] {
+            let mut server = mockito::Server::new();
+            let _decisions = server
+                .mock("POST", "/decisions")
+                .with_status(status)
+                .with_body(error_body(message))
+                .create();
+
+            let error = repository(&server)
+                .decide(&request(vec![question("tech", None)]))
+                .unwrap_err();
+
+            assert!(!error.is::<DecisionEngineUnavailable>());
+            assert!(!error.is::<DecisionCallRejected>());
+            assert!(error.to_string().contains(&format!("OpenRouter answered {status}")));
+        }
+    }
+
 }
