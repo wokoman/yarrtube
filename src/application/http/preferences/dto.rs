@@ -39,6 +39,8 @@ pub struct UpdatePreferencesRequest {
     #[serde(default)]
     pub categorization_enabled: Option<bool>,
     #[serde(default)]
+    pub categorization_without_summary: Option<bool>,
+    #[serde(default)]
     pub categorization_model: Option<String>,
     /// Left out keeps the length, `null` goes back to Auto.
     #[serde(default, deserialize_with = "present")]
@@ -109,6 +111,7 @@ pub struct PreferencesResponse {
     pub summaries_prompt: String,
     pub summaries_prompt_is_default: bool,
     pub categorization_enabled: bool,
+    pub categorization_without_summary: bool,
     pub categorization_model: String,
     pub categorization_context_length: u32,
     pub categorization_context_length_is_auto: bool,
@@ -166,6 +169,7 @@ impl From<ResolvedPreferences> for PreferencesResponse {
             summaries_prompt: summaries.effective_prompt().as_str().to_string(),
             summaries_prompt_is_default: summaries.prompt.is_none(),
             categorization_enabled: categorization.enabled,
+            categorization_without_summary: categorization.without_summary,
             categorization_model: categorization.model.as_str().to_string(),
             categorization_context_length: resolved.categorization_context_length.value(),
             categorization_context_length_is_auto: categorization.context_length.is_none(),

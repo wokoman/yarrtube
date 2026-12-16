@@ -59,6 +59,27 @@ async fn it_should_return_the_defaults_if_nothing_saved() {
 }
 
 #[tokio::test]
+async fn it_should_default_categorization_without_summary_to_false() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_searcher = PreferencesSearcher::new(
+        repository,
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        ProviderAvailability::default(),
+    );
+
+    let response = get(preferences_searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            categorization_without_summary: false,
+            ..all_on_response()
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_return_an_auto_context_length_from_the_categories_with_a_prompt() {
     let db = TestDatabase::new();
     let category_repository = Arc::new(SqliteCategoryRepository::new(db.database()));
@@ -525,6 +546,55 @@ async fn it_should_keep_failed_verdicts_when_the_same_settings_are_saved() {
 }
 
 #[tokio::test]
+async fn it_should_keep_failed_verdicts_when_categorization_without_summary_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let failed = verdict("tech", Verdict::Failed);
+    verdict_repository.save(&failed).unwrap();
+    let preferences_updater = PreferencesUpdater::new(
+        repository,
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        verdict_repository.clone(),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability::default(),
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        categorization_without_summary: Some(true),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![failed]
+    );
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+    assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
+}
+
+#[tokio::test]
 async fn it_should_keep_failed_verdicts_when_the_shipped_categorization_prompt_is_saved() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
@@ -553,6 +623,47 @@ async fn it_should_keep_failed_verdicts_when_the_shipped_categorization_prompt_i
     assert_eq!(
         verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
         vec![failed]
+    );
+}
+
+#[tokio::test]
+async fn it_should_save_categorization_without_summary() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = preferences_updater(&db, repository.clone());
+    let saved = Preferences {
+        categorization: CategorizationSettings {
+            enabled: true,
+            ..CategorizationSettings::default()
+        },
+        ..Preferences::default()
+    };
+    repository.save(&saved).unwrap();
+    let request = UpdatePreferencesRequest {
+        categorization_without_summary: Some(true),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            categorization_enabled: true,
+            categorization_without_summary: true,
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            categorization: CategorizationSettings {
+                enabled: true,
+                without_summary: true,
+                ..CategorizationSettings::default()
+            },
+            ..Preferences::default()
+        })
     );
 }
 

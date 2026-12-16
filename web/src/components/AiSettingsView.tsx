@@ -458,6 +458,14 @@ function AiSettings({ saved }: { saved: Preferences }) {
           />
           {categorizationOn && (
             <>
+              <SwitchRow
+                id="categorization-without-summary"
+                label="Categorize videos without subtitles"
+                help="Videos without subtitles get no summary. Judge them from the title, description and tags instead."
+                checked={form.categorization_without_summary}
+                disabled={aiOff}
+                onChange={(value) => set('categorization_without_summary', value)}
+              />
               {onAnthropic || onOpenAi ? (
                 <EffortField
                   name="Categorization effort"

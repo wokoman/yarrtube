@@ -84,6 +84,7 @@ struct StoredPreferences {
     /// Only once the user saved one: missing reads as the shipped prompt.
     summaries_prompt: Option<String>,
     categorization_enabled: Option<bool>,
+    categorization_without_summary: Option<bool>,
     categorization_model: Option<String>,
     categorization_context_length: Option<i64>,
     categorization_temperature: Option<f64>,
@@ -134,6 +135,7 @@ impl From<&Preferences> for StoredPreferences {
                 .as_ref()
                 .map(|prompt| prompt.as_str().to_string()),
             categorization_enabled: Some(preferences.categorization.enabled),
+            categorization_without_summary: Some(preferences.categorization.without_summary),
             categorization_model: Some(preferences.categorization.model.as_str().to_string()),
             categorization_context_length: preferences
                 .categorization
@@ -262,6 +264,9 @@ impl From<StoredPreferences> for Preferences {
                 enabled: stored
                     .categorization_enabled
                     .unwrap_or(defaults.categorization.enabled),
+                without_summary: stored
+                    .categorization_without_summary
+                    .unwrap_or(defaults.categorization.without_summary),
                 model: stored
                     .categorization_model
                     .and_then(|model| CategorizationModel::new(model).ok())
@@ -412,6 +417,47 @@ mod tests {
         repository.save(&preferences).unwrap();
 
         assert_eq!(repository.find().unwrap(), Some(preferences));
+    }
+
+    #[test]
+    fn it_should_round_trip_categorization_without_summary() {
+        let db = TestDatabase::new();
+        let repository = SqlitePreferencesRepository::new(db.database());
+        let preferences = Preferences {
+            categorization: CategorizationSettings {
+                without_summary: true,
+                ..CategorizationSettings::default()
+            },
+            ..Preferences::default()
+        };
+
+        repository.save(&preferences).unwrap();
+
+        assert_eq!(repository.find().unwrap(), Some(preferences));
+    }
+
+    #[test]
+    fn it_should_read_preferences_without_categorization_without_summary_as_false() {
+        let db = TestDatabase::new();
+        db.connection()
+            .execute(
+                "INSERT INTO preferences (id, data) VALUES (1, '{\"categorization_enabled\": true, \"categorization_model\": \"gemma3:4b\"}')",
+                [],
+            )
+            .unwrap();
+        let repository = SqlitePreferencesRepository::new(db.database());
+
+        assert_eq!(
+            repository.find().unwrap(),
+            Some(Preferences {
+                categorization: CategorizationSettings {
+                    enabled: true,
+                    model: CategorizationModel::new("gemma3:4b").unwrap(),
+                    ..CategorizationSettings::default()
+                },
+                ..Preferences::default()
+            })
+        );
     }
 
     #[test]

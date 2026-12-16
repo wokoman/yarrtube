@@ -4,6 +4,9 @@ use super::{CategorizationModel, CategorizationPrompt, ContextLength, Temperatur
 #[derive(Debug, Clone, PartialEq)]
 pub struct CategorizationSettings {
     pub enabled: bool,
+    /// Categorize a video that will never have a summary from its details.
+    /// Opt-in; false by default.
+    pub without_summary: bool,
     pub model: CategorizationModel,
     /// The length the user saved; `None` is Auto.
     pub context_length: Option<ContextLength>,
@@ -18,6 +21,7 @@ impl Default for CategorizationSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            without_summary: false,
             model: CategorizationModel::default(),
             context_length: None,
             temperature: Temperature::categorization_default(),

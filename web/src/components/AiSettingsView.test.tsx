@@ -331,6 +331,9 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     expect(screen.queryByRole('button', { name: /advanced/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: /thinking/i })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('switch', { name: 'Categorize videos without subtitles' }),
+    ).toBeVisible()
     await user.click(within(effort).getByRole('radio', { name: 'High' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved'))
@@ -443,6 +446,58 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
 
     expect(await screen.findByRole('group', { name: 'Summaries' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Categorization' })).not.toBeInTheDocument()
+  })
+
+  it('hides the categorizing without subtitles switch while categorization is off', async () => {
+    mockApi({ 'GET /api/preferences': aPreferences() })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    const section = await screen.findByRole('group', { name: 'Categorization' })
+    const subtitlesSwitch = () =>
+      within(section).queryByRole('switch', { name: 'Categorize videos without subtitles' })
+    expect(subtitlesSwitch()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('switch', { name: 'AI features' }))
+    await user.click(screen.getByRole('switch', { name: 'Summaries' }))
+    expect(subtitlesSwitch()).not.toBeInTheDocument()
+
+    await user.click(within(section).getByRole('switch', { name: 'Categorization' }))
+    expect(subtitlesSwitch()).not.toBeChecked()
+    await user.hover(screen.getByRole('button', { name: 'About Categorize videos without subtitles' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Videos without subtitles get no summary. Judge them from the title, description and tags instead.',
+    )
+
+    await user.click(screen.getByRole('switch', { name: 'AI features' }))
+    expect(subtitlesSwitch()).toBeDisabled()
+
+    await user.click(screen.getByRole('switch', { name: 'AI features' }))
+    await user.click(screen.getByRole('switch', { name: 'Summaries' }))
+    expect(subtitlesSwitch()).not.toBeInTheDocument()
+  })
+
+  it('saves only categorization_without_summary when the switch is turned on', async () => {
+    const saved = { ...aiOn(), categorization_enabled: true }
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'PATCH /api/preferences': { ...saved, categorization_without_summary: true },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('switch', { name: 'Categorize videos without subtitles' }),
+    )
+
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent(
+      '1 unsaved change · Categorize videos without subtitles',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await screen.findByText('Saved')
+    expect(patchBodies(fetchMock)).toEqual([{ categorization_without_summary: true }])
   })
 
   it('shows the shipped categorization prompt under its Prompt', async () => {

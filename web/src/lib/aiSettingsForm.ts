@@ -12,6 +12,7 @@ export interface AiSettingsForm {
   summaries_thinking: boolean
   summaries_prompt: string
   categorization_enabled: boolean
+  categorization_without_summary: boolean
   categorization_model: string
   categorization_context_length: string
   /** Auto: the daemon sizes the context from the categories. */
@@ -49,6 +50,7 @@ export function formFrom(preferences: Preferences): AiSettingsForm {
     summaries_thinking: preferences.summaries_thinking,
     summaries_prompt: preferences.summaries_prompt,
     categorization_enabled: preferences.categorization_enabled,
+    categorization_without_summary: preferences.categorization_without_summary,
     categorization_model: preferences.categorization_model,
     categorization_context_length: String(preferences.categorization_context_length),
     categorization_context_length_auto: preferences.categorization_context_length_is_auto,
@@ -103,6 +105,7 @@ export function changedFields(
     summaries_thinking: summariesThinking ? form.summaries_thinking : saved.summaries_thinking,
     summaries_prompt: form.summaries_prompt,
     categorization_enabled: form.categorization_enabled,
+    categorization_without_summary: form.categorization_without_summary,
     categorization_model: form.categorization_model,
     categorization_temperature: toNumber(form.categorization_temperature),
     categorization_thinking: categorizationThinking

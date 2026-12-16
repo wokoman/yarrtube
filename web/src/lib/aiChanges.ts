@@ -16,6 +16,7 @@ const NAMES: [keyof PreferencesPatch, string][] = [
   ['summaries_thinking', 'Summaries thinking'],
   ['summaries_prompt', 'Summaries prompt'],
   ['categorization_enabled', 'Categorization'],
+  ['categorization_without_summary', 'Categorize videos without subtitles'],
   ['categorization_model', 'Categorization model'],
   ['anthropic_categorization_model', 'Categorization model'],
   ['anthropic_categorization_effort', 'Categorization effort'],

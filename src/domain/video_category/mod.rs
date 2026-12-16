@@ -10,7 +10,9 @@ pub mod video_category_choices;
 pub mod video_category_verdict;
 
 pub use categorization_call::CategorizationCall;
-pub use categorization_question::{CategorizationAnswer, CategorizationQuestion};
+pub use categorization_question::{
+    CategorizationAnswer, CategorizationQuestion, CategorizationSubject, VideoDetails,
+};
 pub use categorization_tally::CategorizationTally;
 pub use errors::EditVideoCategoriesError;
 pub use events::VideoCategoriesChanged;

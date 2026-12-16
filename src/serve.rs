@@ -1215,6 +1215,7 @@ fn video_categorizer(infrastructure: &InfrastructureContainer) -> Arc<VideoCateg
         infrastructure.category_repository.clone(),
         infrastructure.video_category_verdict_repository.clone(),
         infrastructure.video_summary_repository.clone(),
+        infrastructure.video_metadata_repository.clone(),
         infrastructure.llm_server_repository.clone(),
         video_category_assigner(infrastructure),
         infrastructure.clock.clone(),

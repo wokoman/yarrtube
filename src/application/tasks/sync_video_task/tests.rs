@@ -2891,6 +2891,186 @@ fn it_should_not_schedule_a_categorization_without_a_generated_summary() {
 }
 
 #[test]
+fn it_should_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_on() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = uncaptioned_video();
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_categorization(&db, &video, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        task_repository.list_non_completed().unwrap(),
+        vec![pending_task(1, &categorize_video(&video))]
+    );
+}
+
+#[test]
+fn it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_opt_in_is_off() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = uncaptioned_video();
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_categorization(&db, &video, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository.save(&categorization_on()).unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Unchanged));
+    assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
+}
+
+#[test]
+fn it_should_not_schedule_a_categorization_while_subtitles_are_still_pending() {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = Video {
+        subtitles: Subtitles::checked(None, 0),
+        ..downloaded_video()
+    };
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_categorization(&db, &video, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        task_repository.list_non_completed().unwrap(),
+        vec![pending_task(1, &fetch_subtitles(&video))]
+    );
+}
+
+#[test]
+fn it_should_not_schedule_a_categorization_for_a_video_without_subtitles_that_has_no_description_or_tags()
+ {
+    let scheduled = [false, true].map(|genre_only| {
+        let db = TestDatabase::new();
+        let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+        let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+        let task_repository = Arc::new(SqliteTaskRepository::new(
+            db.database(),
+            Arc::new(FixedClock(fixed_timestamp())),
+        ));
+        let video = uncaptioned_video();
+        video_repository.insert(&video).unwrap();
+        if genre_only {
+            seed_metadata_with(&db, &video, "", Some("Sports".to_string()), vec![]);
+        }
+        seed_channel_with_categorization(&db, &video, true);
+        SqliteCategoryRepository::new(db.database())
+            .insert(&prompted_category("Sicilian", &[]))
+            .unwrap();
+        preferences_repository
+            .save(&categorization_without_summary_on())
+            .unwrap();
+        let task = sync_task_of_downloaded_video(
+            &db,
+            video_repository,
+            task_repository.clone(),
+            preferences_repository,
+        );
+
+        let result = run(&task, &task_for(&video));
+
+        (result, task_repository.list_non_completed().unwrap())
+    });
+
+    assert_eq!(
+        scheduled,
+        [
+            (Ok(TaskOutcome::Unchanged), vec![]),
+            (Ok(TaskOutcome::Unchanged), vec![])
+        ]
+    );
+}
+
+#[test]
+fn it_should_not_schedule_a_categorization_for_a_video_without_subtitles_when_the_source_has_summaries_off()
+ {
+    let db = TestDatabase::new();
+    let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
+    let preferences_repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let task_repository = Arc::new(SqliteTaskRepository::new(
+        db.database(),
+        Arc::new(FixedClock(fixed_timestamp())),
+    ));
+    let video = uncaptioned_video();
+    video_repository.insert(&video).unwrap();
+    seed_metadata(&db, &video);
+    seed_channel_with_ai(&db, &video, false, true);
+    SqliteCategoryRepository::new(db.database())
+        .insert(&prompted_category("Sicilian", &[]))
+        .unwrap();
+    preferences_repository
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = sync_task_of_downloaded_video(
+        &db,
+        video_repository,
+        task_repository.clone(),
+        preferences_repository,
+    );
+
+    let result = run(&task, &task_for(&video));
+
+    assert_eq!(result, Ok(TaskOutcome::Unchanged));
+    assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
+}
+
+#[test]
 fn it_should_not_schedule_a_categorization_when_the_source_has_categorization_off() {
     let db = TestDatabase::new();
     let video_repository = Arc::new(SqliteVideoRepository::new(db.database()));
@@ -3439,6 +3619,66 @@ fn downloaded_video() -> Video {
     }
 }
 
+/// A downloaded video whose subtitles are Unavailable, so it has no
+/// summary.
+fn uncaptioned_video() -> Video {
+    Video {
+        subtitles: Subtitles::unavailable_at(None),
+        ..downloaded_video()
+    }
+}
+
+fn categorization_without_summary_on() -> Preferences {
+    Preferences {
+        categorization: CategorizationSettings {
+            without_summary: true,
+            ..categorization_on().categorization
+        },
+        ..categorization_on()
+    }
+}
+
+/// Stores `video`'s metadata with a description, a genre and YouTube tags.
+fn seed_metadata(db: &TestDatabase, video: &Video) {
+    seed_metadata_with(
+        db,
+        video,
+        "A description of the video.",
+        Some("Sports".to_string()),
+        vec!["chess".to_string()],
+    );
+}
+
+fn seed_metadata_with(
+    db: &TestDatabase,
+    video: &Video,
+    plot: &str,
+    genre: Option<String>,
+    tags: Vec<String>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    SqliteVideoMetadataRepository::new(db.database())
+        .save(
+            &video.id,
+            &VideoMetadata::new(
+                "My Video",
+                plot,
+                "Some Channel",
+                "Some Channel",
+                fixed_timestamp(),
+                genre,
+                tags,
+                "yt1",
+                None,
+                "My Video",
+                fixed_timestamp(),
+            ),
+            &video.episode_number.unwrap(),
+            &directory.path().join("video.nfo"),
+        )
+        .unwrap();
+}
+
 /// Stores `video` as the only video of `my_channel()`.
 fn save_channel_video(
     video_repository: &SqliteVideoRepository,
@@ -3709,6 +3949,7 @@ fn video_categorizer(database: Database) -> Arc<VideoCategorizer> {
         Arc::new(SqliteCategoryRepository::new(database.clone())),
         Arc::new(SqliteVideoCategoryVerdictRepository::new(database.clone())),
         Arc::new(SqliteVideoSummaryRepository::new(database.clone())),
+        Arc::new(SqliteVideoMetadataRepository::new(database.clone())),
         Arc::new(FakeLlmServerRepository::failing()),
         video_category_assigner(database.clone()),
         Arc::new(FixedClock(fixed_timestamp())),

@@ -112,6 +112,7 @@ impl Preferences {
     pub fn changes_categorization(&self, other: &Self) -> bool {
         let calls = |settings: &CategorizationSettings| CategorizationSettings {
             enabled: false,
+            without_summary: false,
             prompt: Some(settings.effective_prompt()),
             ..settings.clone()
         };
@@ -167,6 +168,9 @@ impl Preferences {
             enabled: change
                 .categorization_enabled
                 .unwrap_or(self.categorization.enabled),
+            without_summary: change
+                .categorization_without_summary
+                .unwrap_or(self.categorization.without_summary),
             model: change
                 .categorization_model
                 .unwrap_or(self.categorization.model),

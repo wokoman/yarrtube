@@ -9,14 +9,14 @@ use crate::domain::video::{
     StepStatus, UNAVAILABLE_SERVER_WAIT, Video, VideoOwner, VideoStepOutcome,
 };
 use crate::domain::video_category::{
-    CategorizationAnswer, CategorizationCall, CategorizationQuestion, CategorizationTally, Verdict,
-    VideoCategoryVerdict, pending_categories,
+    CategorizationAnswer, CategorizationCall, CategorizationQuestion, CategorizationSubject,
+    CategorizationTally, Verdict, VideoCategoryVerdict, VideoDetails, pending_categories,
 };
-use crate::domain::video_summary::SummaryText;
 use crate::infrastructure::repositories::llm_server_repository::LlmServerRepository;
 use crate::infrastructure::repositories::sqlite_category_repository::CategoryRepository;
 use crate::infrastructure::repositories::sqlite_preferences_repository::PreferencesRepository;
 use crate::infrastructure::repositories::sqlite_video_category_verdict_repository::VideoCategoryVerdictRepository;
+use crate::infrastructure::repositories::sqlite_video_metadata_repository::VideoMetadataRepository;
 use crate::infrastructure::repositories::sqlite_video_repository::VideoRepository;
 use crate::infrastructure::repositories::sqlite_video_summary_repository::VideoSummaryRepository;
 use crate::infrastructure::shared::error_report;
@@ -149,7 +149,7 @@ struct CategorizationJob {
     /// Always `false` unless Ollama: "Retry Without Thinking" never applies.
     thinking: bool,
     owner: VideoOwner,
-    summary: SummaryText,
+    subject: CategorizationSubject,
     pending: Vec<Category>,
 }
 
@@ -163,6 +163,7 @@ pub struct VideoCategorizer {
     category_repository: Arc<dyn CategoryRepository>,
     video_category_verdict_repository: Arc<dyn VideoCategoryVerdictRepository>,
     video_summary_repository: Arc<dyn VideoSummaryRepository>,
+    video_metadata_repository: Arc<dyn VideoMetadataRepository>,
     llm_server_repository: Arc<dyn LlmServerRepository>,
     video_category_assigner: VideoCategoryAssigner,
     clock: Arc<dyn Clock>,
@@ -178,6 +179,7 @@ impl VideoCategorizer {
         category_repository: Arc<dyn CategoryRepository>,
         video_category_verdict_repository: Arc<dyn VideoCategoryVerdictRepository>,
         video_summary_repository: Arc<dyn VideoSummaryRepository>,
+        video_metadata_repository: Arc<dyn VideoMetadataRepository>,
         llm_server_repository: Arc<dyn LlmServerRepository>,
         video_category_assigner: VideoCategoryAssigner,
         clock: Arc<dyn Clock>,
@@ -192,6 +194,7 @@ impl VideoCategorizer {
             category_repository,
             video_category_verdict_repository,
             video_summary_repository,
+            video_metadata_repository,
             llm_server_repository,
             video_category_assigner,
             clock,
@@ -259,9 +262,6 @@ impl VideoCategorizer {
         if !preferences.categorization_available() {
             return Err(Skip::NotWanted("AI categorization is off"));
         }
-        if video.summary.status != StepStatus::Done {
-            return Err(Skip::NotWanted("the video has no summary"));
-        }
         let connection = preferences.connection().context("no Ollama URL is saved")?;
         let Some(owner) = self.video_owner_finder.find(video)? else {
             return Err(Skip::NotWanted("the video has no channel or playlist"));
@@ -271,10 +271,7 @@ impl VideoCategorizer {
                 "its channel or playlist has summaries or categorization off",
             ));
         }
-        let summary = self
-            .video_summary_repository
-            .find(&video.id)?
-            .context("the video has no summary")?;
+        let subject = self.subject(video, &preferences)?;
         let pending = self.pending(video, &owner)?;
         if pending.is_empty() {
             return Err(Skip::NothingPending);
@@ -285,11 +282,36 @@ impl VideoCategorizer {
             connection,
             thinking: false,
             owner,
-            summary: summary.text,
+            subject,
             pending,
         };
         let model = self.check_server(&job)?;
         Ok(Self::checked(job, &model))
+    }
+
+    /// Summary when the summary is Done; Details when the opt-in is on,
+    /// the subtitles will never arrive and the metadata has a description
+    /// or YouTube tags; else NotWanted.
+    fn subject(
+        &self,
+        video: &Video,
+        preferences: &Preferences,
+    ) -> Result<CategorizationSubject, Skip> {
+        if video.summary.status == StepStatus::Done {
+            let summary = self
+                .video_summary_repository
+                .find(&video.id)?
+                .context("the video has no summary")?;
+            return Ok(CategorizationSubject::Summary(summary.text));
+        }
+        if !preferences.categorization.without_summary || !video.subtitles.wont_be_fetched() {
+            return Err(Skip::NotWanted("the video has no summary"));
+        }
+        let metadata = self.video_metadata_repository.find(&video.id)?;
+        let Some(details) = VideoDetails::of(metadata.as_ref()) else {
+            return Err(Skip::NotWanted("the video has no description or tags"));
+        };
+        Ok(CategorizationSubject::Details(details))
     }
 
     /// The call as saved, before the server says how the model is: what a
@@ -331,7 +353,7 @@ impl VideoCategorizer {
             call,
             thinking: _,
             owner,
-            summary,
+            subject,
             pending,
         } = job;
         match preferences.ai_provider {
@@ -341,7 +363,7 @@ impl VideoCategorizer {
                 connection,
                 call,
                 owner,
-                summary,
+                subject,
                 pending,
             },
             AiProvider::Anthropic => {
@@ -352,7 +374,7 @@ impl VideoCategorizer {
                     preferences,
                     connection,
                     owner,
-                    summary,
+                    subject,
                     pending,
                 }
             }
@@ -368,7 +390,7 @@ impl VideoCategorizer {
                     preferences,
                     connection,
                     owner,
-                    summary,
+                    subject,
                     pending,
                 }
             }
@@ -461,7 +483,7 @@ impl VideoCategorizer {
         let dropped = thinking == Thinking::Dropped;
         let thinks = job.thinking && !dropped;
         let question =
-            CategorizationQuestion::new(video, &job.owner.source_name, &job.summary, categories);
+            CategorizationQuestion::new(video, &job.owner.source_name, &job.subject, categories);
         let reply = self
             .llm_server_repository
             .chat(&job.connection, &question.chat(&job.call, thinks))

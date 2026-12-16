@@ -17,12 +17,15 @@ use crate::domain::preferences::{
 use crate::domain::services::{CategorizationResetter, VideoCategoryAssigner, VideoOwnerFinder};
 use crate::domain::shared::{Quality, ReconcileInterval};
 use crate::domain::video::Chapters;
+use crate::domain::video::retry_attempts::MAX_ATTEMPTS;
 use crate::domain::video::{
-    RetryAttempts, StepState, StepStatus, Video, VideoChapter, YoutubeVideoId,
+    EpisodeNumber, RetryAttempts, StepState, StepStatus, Subtitles, Video, VideoChapter,
+    YoutubeVideoId,
 };
 use crate::domain::video_category::{
     Verdict, VerdictAuthor, VideoCategories, VideoCategoriesChanged, VideoCategoryVerdict,
 };
+use crate::domain::video_metadata::VideoMetadata;
 use crate::domain::video_summary::{SummaryText, VideoSummary};
 use crate::infrastructure::repositories::llm_server_repository::{
     FakeLlmServerRepository, unreachable_error,
@@ -46,6 +49,9 @@ use crate::infrastructure::repositories::sqlite_video_categories_repository::{
 };
 use crate::infrastructure::repositories::sqlite_video_category_verdict_repository::{
     SqliteVideoCategoryVerdictRepository, VideoCategoryVerdictRepository,
+};
+use crate::infrastructure::repositories::sqlite_video_metadata_repository::{
+    SqliteVideoMetadataRepository, VideoMetadataRepository,
 };
 use crate::infrastructure::repositories::sqlite_video_repository::{
     SqliteVideoRepository, VideoRepository,
@@ -102,6 +108,280 @@ fn it_should_ask_about_every_pending_category_in_one_call() {
             ai_verdict(&video, &tech, Verdict::No, "A chess game."),
             ai_verdict(&video, &ai_news, Verdict::No, "A chess game."),
         ])
+    );
+}
+
+#[test]
+fn it_should_categorize_a_video_without_subtitles_from_its_details() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = uncaptioned_video();
+    let sicilian = prompted_category("Sicilian");
+    seed_metadata(&db, &video);
+    seed_without_summary(&db, &video, &[&sicilian]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        llm.chats(),
+        vec![LlmChat {
+            model: "qwen3:4b".to_string(),
+            system: CategorizationPrompt::shipped().as_str().to_string(),
+            user: "Title: Crushing the Sicilian\n\
+                       Channel: Some Channel\n\
+                       Duration: 30 minutes\n\
+                       Chapters:\n\
+                       (none)\n\
+                       Description: Three online games in the Najdorf Sicilian.\n\
+                       Genre: Sports\n\
+                       YouTube tags: chess, sicilian\n\
+                       No summary: this video has no subtitles, so there is no summary. Answer \"belongs\" false when these details aren't enough to tell.\n\
+                       \n\
+                       Categories:\n\
+                       \n\
+                       ### Sicilian\n\
+                       The video is about Sicilian.\n\
+                       \n\
+                       Answer in JSON with one entry per category, keyed by its name: \"reason\", one sentence on what the video covers and how it fits that category, then \"belongs\", true or false."
+                .to_string(),
+            context_length: 4096,
+            temperature: 0.0,
+            thinking: true,
+            effort: Effort::default(),
+            max_output_tokens: 3072,
+            timeout: MIN_CHAT_TIMEOUT,
+            format: Some(serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "Sicilian": {
+                        "type": "object",
+                        "properties": {
+                            "reason": {"type": "string"},
+                            "belongs": {"type": "boolean"},
+                        },
+                        "required": ["reason", "belongs"],
+                    },
+                },
+                "required": ["Sicilian"],
+            })),
+        }]
+    );
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![ai_verdict(
+            &video,
+            &sicilian,
+            Verdict::Yes,
+            "A Sicilian game."
+        )]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState::pending().succeed(),
+            updated_at: later(),
+            ..video
+        })
+    );
+}
+
+#[test]
+fn it_should_skip_a_video_without_subtitles_that_has_no_description_or_tags() {
+    let cases: [Option<(&str, &str)>; 2] = [None, Some(("", "Sports"))];
+
+    for case in cases {
+        let db = TestDatabase::new();
+        let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+        let video = uncaptioned_video();
+        if let Some((plot, genre)) = case {
+            seed_metadata_with(&db, &video, plot, Some(genre.to_string()), vec![]);
+        }
+        seed_without_summary(&db, &video, &[&prompted_category("Sicilian")]);
+        let task = categorize_video_task(&db, llm.clone());
+
+        let result = run(&task, &video);
+
+        assert_eq!(result, Ok(TaskOutcome::Done));
+        assert_eq!(llm.chats(), vec![]);
+        assert_eq!(
+            SqliteVideoCategoryVerdictRepository::new(db.database())
+                .find_many(std::slice::from_ref(&video.id))
+                .unwrap(),
+            vec![]
+        );
+        assert_eq!(
+            SqliteVideoRepository::new(db.database())
+                .find(&video.id)
+                .unwrap(),
+            Some(video)
+        );
+    }
+}
+
+#[test]
+fn it_should_judge_a_video_with_a_summary_from_its_summary_even_with_the_opt_in_on() {
+    let db = TestDatabase::new();
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = summarized_video();
+    seed_metadata(&db, &video);
+    seed(&db, &video, &[&prompted_category("Sicilian")]);
+    SqlitePreferencesRepository::new(db.database())
+        .save(&categorization_without_summary_on())
+        .unwrap();
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        llm.chats(),
+        vec![LlmChat {
+            model: "qwen3:4b".to_string(),
+            system: CategorizationPrompt::shipped().as_str().to_string(),
+            user: "Title: Crushing the Sicilian\n\
+                       Channel: Some Channel\n\
+                       Duration: 30 minutes\n\
+                       Chapters:\n\
+                       (none)\n\
+                       Summary: Three online games in the Najdorf Sicilian.\n\
+                       \n\
+                       Categories:\n\
+                       \n\
+                       ### Sicilian\n\
+                       The video is about Sicilian.\n\
+                       \n\
+                       Answer in JSON with one entry per category, keyed by its name: \"reason\", one sentence on what the video covers and how it fits that category, then \"belongs\", true or false."
+                .to_string(),
+            context_length: 4096,
+            temperature: 0.0,
+            thinking: true,
+            effort: Effort::default(),
+            max_output_tokens: 3072,
+            timeout: MIN_CHAT_TIMEOUT,
+            format: Some(serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "Sicilian": {
+                        "type": "object",
+                        "properties": {
+                            "reason": {"type": "string"},
+                            "belongs": {"type": "boolean"},
+                        },
+                        "required": ["reason", "belongs"],
+                    },
+                },
+                "required": ["Sicilian"],
+            })),
+        }]
+    );
+}
+
+#[test]
+fn it_should_skip_a_video_without_subtitles_when_the_opt_in_is_off() {
+    let db = TestDatabase::new();
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = uncaptioned_video();
+    seed_metadata(&db, &video);
+    seed_without_summary(&db, &video, &[&prompted_category("Sicilian")]);
+    SqlitePreferencesRepository::new(db.database())
+        .save(&categorization_on())
+        .unwrap();
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        SqliteVideoCategoryVerdictRepository::new(db.database())
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        SqliteVideoRepository::new(db.database())
+            .find(&video.id)
+            .unwrap(),
+        Some(video)
+    );
+}
+
+#[test]
+fn it_should_skip_a_video_whose_subtitles_are_still_pending() {
+    let videos = [
+        Video {
+            subtitles: Subtitles::checked(None, 0),
+            ..uncaptioned_video()
+        },
+        Video {
+            subtitles: Subtitles::checked(Some(fixed_timestamp()), 2),
+            ..uncaptioned_video()
+        },
+    ];
+
+    for video in videos {
+        let db = TestDatabase::new();
+        let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+        seed_metadata(&db, &video);
+        seed_without_summary(&db, &video, &[&prompted_category("Sicilian")]);
+        let task = categorize_video_task(&db, llm.clone());
+
+        let result = run(&task, &video);
+
+        assert_eq!(result, Ok(TaskOutcome::Done));
+        assert_eq!(llm.chats(), vec![]);
+        assert_eq!(
+            SqliteVideoCategoryVerdictRepository::new(db.database())
+                .find_many(std::slice::from_ref(&video.id))
+                .unwrap(),
+            vec![]
+        );
+    }
+}
+
+#[test]
+fn it_should_categorize_from_the_details_when_the_subtitle_retries_gave_up() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let llm = llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]);
+    let video = Video {
+        subtitles: Subtitles::checked(Some(fixed_timestamp()), MAX_ATTEMPTS),
+        ..uncaptioned_video()
+    };
+    let sicilian = prompted_category("Sicilian");
+    seed_metadata(&db, &video);
+    seed_without_summary(&db, &video, &[&sicilian]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(asked_categories(&llm), vec![vec!["Sicilian"]]);
+    let chat = llm.chats().pop().unwrap();
+    assert!(
+        chat.user
+            .contains("Description: Three online games in the Najdorf Sicilian.")
+    );
+    assert!(chat.user.contains("Genre: Sports"));
+    assert!(chat.user.contains("YouTube tags: chess, sicilian"));
+    assert!(!chat.user.contains("Summary:"));
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![ai_verdict(
+            &video,
+            &sicilian,
+            Verdict::Yes,
+            "A Sicilian game."
+        )]
     );
 }
 
@@ -960,6 +1240,7 @@ fn it_should_not_keep_a_verdict_for_a_video_removed_while_it_was_stored() {
             Arc::new(SqliteCategoryRepository::new(db.database())),
             Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
             Arc::new(SqliteVideoSummaryRepository::new(db.database())),
+            Arc::new(SqliteVideoMetadataRepository::new(db.database())),
             llm_replying(vec![reply(&answers(&[("Sicilian", YES)]))]),
             VideoCategoryAssigner::new(
                 Arc::new(SqliteVideoRepository::new(db.database())),
@@ -2701,6 +2982,7 @@ fn categorize_video_task(
             Arc::new(SqliteCategoryRepository::new(db.database())),
             Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
             Arc::new(SqliteVideoSummaryRepository::new(db.database())),
+            Arc::new(SqliteVideoMetadataRepository::new(db.database())),
             llm,
             VideoCategoryAssigner::new(
                 Arc::new(SqliteVideoRepository::new(db.database())),
@@ -2824,6 +3106,91 @@ fn summarized_video() -> Video {
         fixed_timestamp(),
     )
     .mark_summary_generated(fixed_timestamp())
+}
+
+/// Stores `video`, `my_channel()` with categorization on as its owner,
+/// `categories`, and AI categorization with the without-summary opt-in on.
+fn seed_without_summary(db: &TestDatabase, video: &Video, categories: &[&Category]) {
+    SqliteVideoRepository::new(db.database())
+        .insert(video)
+        .unwrap();
+    seed_channel(db, video, true);
+    let category_repository = SqliteCategoryRepository::new(db.database());
+    categories
+        .iter()
+        .for_each(|category| category_repository.insert(category).unwrap());
+    SqlitePreferencesRepository::new(db.database())
+        .save(&categorization_without_summary_on())
+        .unwrap();
+}
+
+fn categorization_without_summary_on() -> Preferences {
+    Preferences {
+        categorization: CategorizationSettings {
+            without_summary: true,
+            ..categorization_on().categorization
+        },
+        ..categorization_on()
+    }
+}
+
+/// Stores `video`'s metadata with a description, a genre and YouTube tags.
+fn seed_metadata(db: &TestDatabase, video: &Video) {
+    seed_metadata_with(
+        db,
+        video,
+        "Three online games in the Najdorf Sicilian.",
+        Some("Sports".to_string()),
+        vec!["chess".to_string(), "sicilian".to_string()],
+    );
+}
+
+fn seed_metadata_with(
+    db: &TestDatabase,
+    video: &Video,
+    plot: &str,
+    genre: Option<String>,
+    tags: Vec<String>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    SqliteVideoMetadataRepository::new(db.database())
+        .save(
+            &video.id,
+            &VideoMetadata::new(
+                "Crushing the Sicilian",
+                plot,
+                "Some Channel",
+                "Some Channel",
+                fixed_timestamp(),
+                genre,
+                tags,
+                "yt1",
+                None,
+                "Crushing the Sicilian",
+                fixed_timestamp(),
+            ),
+            &EpisodeNumber::from_columns(2026, 10101).unwrap(),
+            &directory.path().join("video.nfo"),
+        )
+        .unwrap();
+}
+
+/// A downloaded 30-minute video whose subtitles are Unavailable, so it has
+/// no summary.
+fn uncaptioned_video() -> Video {
+    Video::create(
+        YoutubeVideoId::new("yt1").unwrap(),
+        "Crushing the Sicilian",
+        fixed_timestamp(),
+    )
+    .mark_downloaded(
+        Quality::High,
+        "Season 2026/S2026E010101 - Crushing the Sicilian.mp4",
+        None,
+        Some(1800),
+        fixed_timestamp(),
+    )
+    .mark_subtitles_unavailable(fixed_timestamp())
 }
 
 fn prompted_category(name: &str) -> Category {
