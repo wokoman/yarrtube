@@ -2,6 +2,7 @@ import { test, expect } from '../helpers/fixtures.js'
 import { MODELS } from '../anthropic-stub.js'
 import { OLLAMA_VERSION } from '../ollama-stub.js'
 import { MODELS as OPENAI_MODELS } from '../openai-stub.js'
+import { MODELS as OPENROUTER_MODELS } from '../openrouter-stub.js'
 
 test('AI settings: point at Ollama, pick a model and save, then reset the prompt', async ({ page, daemon }) => {
   const enableAi = page.getByRole('switch', { name: 'AI features' })
@@ -131,6 +132,39 @@ test.describe(() => {
     await expect(page.getByRole('alert')).toHaveText('Prompt has an unknown section "map usr"')
     await expect(prompt).toHaveValue(/## map usr/)
   })
+})
+
+
+test('AI settings: select the decision model engine, pick a listed model and see the decision settings', async ({
+  page,
+  daemon,
+}) => {
+  await page.goto('/settings/ai')
+  await page.getByRole('textbox', { name: 'Ollama URL' }).fill(daemon.ollamaUrl)
+  await page.getByRole('switch', { name: 'AI features' }).click()
+  await page.getByRole('switch', { name: 'Summaries', exact: true }).click()
+  await page.getByRole('switch', { name: 'Categorization', exact: true }).click()
+  await page.getByRole('radio', { name: 'Decision model' }).check()
+
+  const model = page.getByRole('combobox', { name: 'Categorization model' })
+  const categorization = page.getByRole('group', { name: 'Categorization', exact: true })
+  await expect(model.locator('option')).toHaveText([
+    'Pick a model',
+    ...OPENROUTER_MODELS.map((listed) => listed.id),
+  ])
+  await model.selectOption(OPENROUTER_MODELS[0].id)
+  await expect(page.getByRole('spinbutton', { name: 'Threshold' })).toHaveValue('0.55')
+  await expect(categorization.getByRole('button', { name: /^Prompt/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('status').getByText('Saved', { exact: true })).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Decision model' })).toBeChecked()
+  await expect(page.getByRole('combobox', { name: 'Categorization model' })).toHaveValue(
+    OPENROUTER_MODELS[0].id,
+  )
+  await expect(page.getByRole('spinbutton', { name: 'Threshold' })).toHaveValue('0.55')
+  await expect(categorization.getByRole('button', { name: /^Prompt/ })).toBeVisible()
 })
 
 test('AI settings: test the Anthropic connection and save it as the provider', async ({ page }) => {

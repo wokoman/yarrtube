@@ -2,6 +2,7 @@ pub mod category;
 pub mod channel;
 pub mod channel_video;
 pub mod daemon;
+pub mod decision_engine;
 pub mod directory;
 pub mod event;
 pub mod home_metrics;

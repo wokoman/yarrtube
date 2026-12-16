@@ -1,11 +1,15 @@
 use super::CategorizationCall;
 use crate::domain::category::Category;
+use crate::domain::decision_engine::{
+    DecisionCriteria, DecisionQuestion, DecisionRequest, DecisionState,
+};
 use crate::domain::llm_server::{LlmChat, MIN_CHAT_TIMEOUT};
 use crate::domain::preferences::ContextLength;
 use crate::domain::video::{Video, VideoChapter};
 use crate::domain::video_metadata::VideoMetadata;
 use crate::domain::video_summary::SummaryText;
 use crate::domain::video_tags::tagging_question::{DESCRIPTION_CHARS, YOUTUBE_TAGS};
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// Room for one category's thinking and answer: about the 12,288 measured for 9
@@ -37,6 +41,26 @@ pub struct VideoDetails {
     description: String,
     genre: String,
     tags: Vec<String>,
+}
+
+impl CategorizationSubject {
+    /// The video lines a decision request carries as its state.
+    pub fn state_text(&self) -> String {
+        match self {
+            Self::Summary(summary) => format!("Summary: {}", summary.as_str()),
+            Self::Details(details) => format!(
+                "Description: {}\nGenre: {}\nYouTube tags: {}\n\
+                 No summary: this video has no subtitles, so there is no summary. Answer \
+                 \"belongs\" false when these details aren't enough to tell.",
+                details.description,
+                details.genre,
+                match details.tags.is_empty() {
+                    true => "(none)".to_string(),
+                    false => details.tags.join(", "),
+                },
+            ),
+        }
+    }
 }
 
 impl VideoDetails {
@@ -89,19 +113,8 @@ impl CategorizationQuestion {
 
     /// The video's details, every category and what to answer.
     pub fn user_message(&self) -> String {
-        let subject = match &self.subject {
-            CategorizationSubject::Summary(summary) => format!("Summary: {}\n", summary.as_str()),
-            CategorizationSubject::Details(details) => format!(
-                "Description: {}\nGenre: {}\nYouTube tags: {}\n\
-                 No summary: this video has no subtitles, so there is no summary. Answer \
-                 \"belongs\" false when these details aren't enough to tell.\n",
-                details.description,
-                details.genre,
-                Self::listed(&details.tags),
-            ),
-        };
         format!(
-            "Title: {}\nChannel: {}\nDuration: {} minutes\nChapters:\n{}\n{subject}\n\
+            "Title: {}\nChannel: {}\nDuration: {} minutes\nChapters:\n{}\n{}\n\n\
              Categories:\n\n{}\n\n\
              Answer in JSON with one entry per category, keyed by its name: \"reason\", one \
              sentence on what the video covers and how it fits that category, then \"belongs\", \
@@ -110,6 +123,7 @@ impl CategorizationQuestion {
             self.source_name,
             self.minutes,
             self.chapter_list(),
+            self.subject.state_text(),
             self.category_list(),
         )
     }
@@ -158,6 +172,44 @@ impl CategorizationQuestion {
             .collect()
     }
 
+    /// State plus one `noul` question per category: rules from `call.prompt`
+    /// (after a standalone `Rules:` line, else the whole prompt) + description
+    /// in `instructions`, `Belongs:` / `Does not belong:` lines in `criteria`.
+    pub fn decision_request(&self, call: &CategorizationCall) -> DecisionRequest {
+        let prompt = call.prompt.as_str();
+        let (rules, has_rules_heading) =
+            rules_section(prompt).map_or_else(|| (prompt.trim(), false), |rules| (rules, true));
+        let mut used_keys: BTreeSet<String> = BTreeSet::new();
+        let questions = self
+            .categories
+            .iter()
+            .map(|category| {
+                let key = unique_key(&slug(category.name.as_str()), &mut used_keys);
+                let question = decision_question(
+                    category.name.as_str(),
+                    category
+                        .ai_prompt
+                        .as_ref()
+                        .map_or("", |prompt| prompt.as_str()),
+                    rules,
+                    has_rules_heading,
+                );
+                DecisionQuestion { key, ..question }
+            })
+            .collect();
+        DecisionRequest {
+            model: call.model.clone(),
+            state: DecisionState {
+                title: self.title.clone(),
+                channel: self.source_name.clone(),
+                minutes: self.minutes,
+                chapters: self.chapters.clone(),
+                subject: self.subject.clone(),
+            },
+            questions,
+        }
+    }
+
     /// The answer's JSON schema, sent as Ollama's `format`: a
     /// `CategorizationAnswer` under each category's name, all required.
     fn answer_schema(&self) -> serde_json::Value {
@@ -202,14 +254,6 @@ impl CategorizationQuestion {
             .join("\n\n")
     }
 
-    /// `items` separated by commas, or `(none)`.
-    fn listed(items: &[String]) -> String {
-        match items.is_empty() {
-            true => "(none)".to_string(),
-            false => items.join(", "),
-        }
-    }
-
     /// One chapter per line, or `(none)`.
     fn chapter_list(&self) -> String {
         match self.chapters.is_empty() {
@@ -222,6 +266,121 @@ impl CategorizationQuestion {
                 .join("\n"),
         }
     }
+}
+
+/// What follows a standalone `Rules:` line, trimmed; `None` without one.
+fn rules_section(prompt: &str) -> Option<&str> {
+    let mut rest = prompt;
+    loop {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        if line.trim() == "Rules:" {
+            return Some(after.trim());
+        }
+        if after.is_empty() {
+            return None;
+        }
+        rest = after;
+    }
+}
+
+/// A category prompt as a `noul` question: the description and shared rules
+/// ask, the Belongs / Does not belong lines as the true / false criteria.
+fn decision_question(
+    name: &str,
+    prompt: &str,
+    rules: &str,
+    has_rules_heading: bool,
+) -> DecisionQuestion {
+    let ask = format!("Does this YouTube video belong in the category \"{name}\"?");
+    let rules_block = match has_rules_heading {
+        true => format!("Rules:\n{rules}"),
+        false => rules.to_string(),
+    };
+    let (criteria, details) = match belongs_criteria(prompt) {
+        Some((description, belongs, does_not_belong)) => (
+            Some(DecisionCriteria {
+                belongs: belongs.to_string(),
+                does_not_belong: does_not_belong.to_string(),
+            }),
+            match description.is_empty() {
+                true => rules_block,
+                false => format!("{description}\n\n{rules_block}"),
+            },
+        ),
+        None => (None, format!("{rules_block}\n\n{prompt}")),
+    };
+    DecisionQuestion {
+        key: String::new(),
+        instructions: match details.is_empty() {
+            true => ask,
+            false => format!("{ask}\n\n{details}"),
+        },
+        criteria,
+    }
+}
+
+/// The description before `Belongs:` and the `Belongs:` / `Does not belong:`
+/// texts, when the prompt has both lines non-empty.
+fn belongs_criteria(prompt: &str) -> Option<(&str, &str, &str)> {
+    let (description, after_belongs) = match prompt.split_once("\nBelongs:") {
+        Some((description, rest)) => (description.trim(), rest),
+        None => ("", prompt.strip_prefix("Belongs:")?),
+    };
+    let (belongs, does_not_belong) = after_belongs.split_once("\nDoes not belong:")?;
+    let belongs = belongs.trim();
+    let does_not_belong = does_not_belong.trim();
+    (!belongs.is_empty() && !does_not_belong.is_empty()).then_some((
+        description,
+        belongs,
+        does_not_belong,
+    ))
+}
+
+/// A category name as a question key: lowercase ASCII letters and digits
+/// joined by underscores, at most 64 characters.
+fn slug(name: &str) -> String {
+    let mut slug = String::new();
+    let mut separator = false;
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+            separator = false;
+        } else if !slug.is_empty() && !separator {
+            slug.push('_');
+            separator = true;
+        }
+    }
+    while slug.ends_with('_') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug.push_str("category");
+    }
+    slug.truncate(64);
+    slug
+}
+
+/// `key`, suffixed `_2`, `_3`… when a previous question already took it.
+fn unique_key(key: &str, used: &mut BTreeSet<String>) -> String {
+    let base = key.to_string();
+    if used.insert(base.clone()) {
+        return base;
+    }
+    let mut n = 2u64;
+    loop {
+        let candidate = with_suffix(key, &format!("_{n}"));
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn with_suffix(key: &str, suffix: &str) -> String {
+    let keep = 64usize.saturating_sub(suffix.len());
+    let prefix: String = key.chars().take(keep).collect();
+    let prefix = prefix.trim_end_matches('_');
+    format!("{prefix}{suffix}")
 }
 
 /// The model's usable answer to a `CategorizationQuestion`.

@@ -1,8 +1,13 @@
 use super::*;
+use crate::domain::decision_engine::DecisionModel;
 use crate::domain::llm_server::{LlmModel, LlmServer};
 use crate::domain::preferences::ProviderAvailability;
+use crate::infrastructure::repositories::decision_repository::FakeDecisionRepository;
 use crate::infrastructure::repositories::llm_server_repository::FakeLlmServerRepository;
-use dto::{AnthropicModelResponse, OllamaModelResponse, OpenAiModelResponse};
+use dto::{
+    AnthropicModelResponse, OllamaModelResponse, OpenAiModelResponse, OpenRouterModelResponse,
+    OpenRouterResponse,
+};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -129,7 +134,7 @@ async fn it_should_list_anthropic_models_in_the_listed_order() {
         repository,
         ProviderAvailability {
             anthropic: true,
-            openai: false,
+            ..ProviderAvailability::default()
         },
     );
 
@@ -181,7 +186,7 @@ async fn it_should_answer_502_when_anthropic_cant_be_reached() {
         Arc::new(FakeLlmServerRepository::failing()),
         ProviderAvailability {
             anthropic: true,
-            openai: false,
+            ..ProviderAvailability::default()
         },
     );
 
@@ -274,6 +279,76 @@ async fn it_should_answer_502_when_openai_cant_be_reached() {
     );
 }
 
+#[tokio::test]
+async fn it_should_list_openrouter_decision_models_in_the_listed_order() {
+    let repository = Arc::new(FakeDecisionRepository::new(vec![
+        decision_model("nace-ai/drex-max-v2", "Drex Max v2", 128_000),
+        decision_model(
+            "perplexity/pplx-decider-flash-v1.3:free",
+            "Perplexity Decider Flash",
+            32_768,
+        ),
+    ]));
+    let searcher = DecisionModelSearcher::new(repository, true);
+
+    let response = openrouter(searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(OpenRouterResponse {
+            models: vec![
+                OpenRouterModelResponse {
+                    name: "nace-ai/drex-max-v2".to_string(),
+                    display_name: "Drex Max v2".to_string(),
+                    context_window: 128_000,
+                },
+                OpenRouterModelResponse {
+                    name: "perplexity/pplx-decider-flash-v1.3:free".to_string(),
+                    display_name: "Perplexity Decider Flash".to_string(),
+                    context_window: 32_768,
+                },
+            ],
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_answer_404_when_openrouter_isnt_configured() {
+    let searcher = DecisionModelSearcher::new(
+        Arc::new(FakeDecisionRepository::new(vec![decision_model(
+            "nace-ai/drex-max-v2",
+            "Drex Max v2",
+            128_000,
+        )])),
+        false,
+    );
+
+    let response = openrouter(searcher).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "OpenRouter isn't configured: set YARRTUBE_OPENROUTER_API_KEY"
+        ))
+    );
+}
+
+#[tokio::test]
+async fn it_should_answer_502_when_openrouter_cant_be_reached() {
+    let searcher = DecisionModelSearcher::new(Arc::new(FakeDecisionRepository::failing()), true);
+
+    let response = openrouter(searcher).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "Could not reach OpenRouter: connection refused"
+        ))
+    );
+}
+
 async fn get(
     llm_server_searcher: LlmServerSearcher,
     query: OllamaQuery,
@@ -328,5 +403,21 @@ fn anthropic_model(name: &str, display_name: &str) -> LlmModel {
         size_bytes: None,
         thinking: false,
         context_window: Some(1_000_000),
+    }
+}
+
+async fn openrouter(
+    decision_model_searcher: DecisionModelSearcher,
+) -> Result<OpenRouterResponse, ApiError> {
+    get_openrouter(State(decision_model_searcher))
+        .await
+        .map(|Json(response)| response)
+}
+
+fn decision_model(name: &str, display_name: &str, context_window: u32) -> DecisionModel {
+    DecisionModel {
+        name: name.to_string(),
+        display_name: display_name.to_string(),
+        context_window: Some(context_window),
     }
 }

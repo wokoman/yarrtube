@@ -1,6 +1,9 @@
 use crate::domain::category::Category;
+use crate::domain::decision_engine::{
+    DecisionCallRejected, DecisionEngineUnavailable, DecisionReply,
+};
 use crate::domain::llm_server::{LlmConnection, LlmModel, LlmReply, LlmServerUnreachable};
-use crate::domain::preferences::{AiProvider, Preferences};
+use crate::domain::preferences::{AiProvider, CategorizationEngine, Preferences};
 use crate::domain::services::{
     CategorizationResetter, CategorizationResetterApi, VideoCategoryAssigner,
     VideoCategoryAssignerApi, VideoOwnerFinder, VideoOwnerFinderApi, VideoUpdater, VideoUpdaterApi,
@@ -12,6 +15,7 @@ use crate::domain::video_category::{
     CategorizationAnswer, CategorizationCall, CategorizationQuestion, CategorizationSubject,
     CategorizationTally, Verdict, VideoCategoryVerdict, VideoDetails, pending_categories,
 };
+use crate::infrastructure::repositories::decision_repository::DecisionRepository;
 use crate::infrastructure::repositories::llm_server_repository::LlmServerRepository;
 use crate::infrastructure::repositories::sqlite_category_repository::CategoryRepository;
 use crate::infrastructure::repositories::sqlite_preferences_repository::PreferencesRepository;
@@ -49,7 +53,7 @@ impl Skip {
     /// What a failed server check means: the provider unavailable, or a failed
     /// attempt of `job`.
     fn from_server_error(error: anyhow::Error, job: &CategorizationJob) -> Self {
-        if error.is::<LlmServerUnreachable>() {
+        if error.is::<LlmServerUnreachable>() || error.is::<DecisionEngineUnavailable>() {
             Self::Unavailable(error)
         } else {
             Self::Failed(error, Box::new(job.clone()))
@@ -140,11 +144,21 @@ impl From<anyhow::Error> for Stop {
     }
 }
 
+/// What the server check found: the listed chat model, or that the saved
+/// decision model is listed.
+enum CheckedModel {
+    /// Chat engine: the listed model.
+    Chat(LlmModel),
+    /// Decisions engine: the saved model is listed; no call setting depends on it.
+    Decision,
+}
+
 /// What every call of one categorization shares.
 #[derive(Clone)]
 struct CategorizationJob {
     preferences: Preferences,
-    connection: LlmConnection,
+    /// `None` with the decisions engine: it needs no Ollama URL.
+    connection: Option<LlmConnection>,
     call: CategorizationCall,
     /// Always `false` unless Ollama: "Retry Without Thinking" never applies.
     thinking: bool,
@@ -165,6 +179,7 @@ pub struct VideoCategorizer {
     video_summary_repository: Arc<dyn VideoSummaryRepository>,
     video_metadata_repository: Arc<dyn VideoMetadataRepository>,
     llm_server_repository: Arc<dyn LlmServerRepository>,
+    decision_repository: Arc<dyn DecisionRepository>,
     video_category_assigner: VideoCategoryAssigner,
     clock: Arc<dyn Clock>,
     video_updater: VideoUpdater,
@@ -185,6 +200,7 @@ impl VideoCategorizer {
         clock: Arc<dyn Clock>,
         video_repository: Arc<dyn VideoRepository>,
         categorization_resetter: CategorizationResetter,
+        decision_repository: Arc<dyn DecisionRepository>,
     ) -> Self {
         Self {
             video_updater: VideoUpdater::new(video_repository),
@@ -196,6 +212,7 @@ impl VideoCategorizer {
             video_summary_repository,
             video_metadata_repository,
             llm_server_repository,
+            decision_repository,
             video_category_assigner,
             clock,
         }
@@ -262,7 +279,6 @@ impl VideoCategorizer {
         if !preferences.categorization_available() {
             return Err(Skip::NotWanted("AI categorization is off"));
         }
-        let connection = preferences.connection().context("no Ollama URL is saved")?;
         let Some(owner) = self.video_owner_finder.find(video)? else {
             return Err(Skip::NotWanted("the video has no channel or playlist"));
         };
@@ -276,8 +292,26 @@ impl VideoCategorizer {
         if pending.is_empty() {
             return Err(Skip::NothingPending);
         }
+        let (connection, call) = match preferences.categorization_engine {
+            CategorizationEngine::Chat => {
+                let connection = preferences.connection().context("no Ollama URL is saved")?;
+                (Some(connection), self.unchecked_call(&preferences)?)
+            }
+            CategorizationEngine::Decisions => {
+                let Some(model) = preferences.openrouter.categorization_model.as_ref() else {
+                    return Err(Skip::Unavailable(anyhow!("no decision model is saved")));
+                };
+                (
+                    None,
+                    CategorizationCall::decisions(
+                        model,
+                        preferences.categorization.effective_prompt(),
+                    ),
+                )
+            }
+        };
         let job = CategorizationJob {
-            call: self.unchecked_call(&preferences)?,
+            call,
             preferences,
             connection,
             thinking: false,
@@ -286,7 +320,7 @@ impl VideoCategorizer {
             pending,
         };
         let model = self.check_server(&job)?;
-        Ok(Self::checked(job, &model))
+        Ok(Self::checked(job, model))
     }
 
     /// Summary when the summary is Done; Details when the opt-in is on,
@@ -346,69 +380,74 @@ impl VideoCategorizer {
 
     /// `job` as the checked `model` calls it: with thinking on Ollama when
     /// its settings want it and the model supports it.
-    fn checked(job: CategorizationJob, model: &LlmModel) -> CategorizationJob {
-        let CategorizationJob {
-            preferences,
-            connection,
-            call,
-            thinking: _,
-            owner,
-            subject,
-            pending,
-        } = job;
-        match preferences.ai_provider {
-            AiProvider::Ollama => CategorizationJob {
-                thinking: preferences.categorization.thinking && model.thinking,
-                preferences,
-                connection,
-                call,
-                owner,
-                subject,
-                pending,
+    fn checked(job: CategorizationJob, model: CheckedModel) -> CategorizationJob {
+        match model {
+            CheckedModel::Decision => CategorizationJob {
+                thinking: false,
+                ..job
             },
-            AiProvider::Anthropic => {
-                let CategorizationCall { prompt, .. } = call;
-                CategorizationJob {
-                    call: CategorizationCall::anthropic(&preferences.anthropic, prompt, model),
+            CheckedModel::Chat(model) => match job.preferences.ai_provider {
+                AiProvider::Ollama => CategorizationJob {
+                    thinking: job.preferences.categorization.thinking && model.thinking,
+                    ..job
+                },
+                AiProvider::Anthropic => CategorizationJob {
+                    call: CategorizationCall::anthropic(
+                        &job.preferences.anthropic,
+                        job.call.prompt.clone(),
+                        &model,
+                    ),
                     thinking: false,
-                    preferences,
-                    connection,
-                    owner,
-                    subject,
-                    pending,
-                }
-            }
-            AiProvider::OpenAi => {
-                let CategorizationCall {
-                    model: model_id,
-                    prompt,
-                    ..
-                } = call;
-                CategorizationJob {
-                    call: CategorizationCall::openai(model_id, &preferences.openai, prompt, model),
+                    ..job
+                },
+                AiProvider::OpenAi => CategorizationJob {
+                    call: CategorizationCall::openai(
+                        job.call.model.clone(),
+                        &job.preferences.openai,
+                        job.call.prompt.clone(),
+                        &model,
+                    ),
                     thinking: false,
-                    preferences,
-                    connection,
-                    owner,
-                    subject,
-                    pending,
-                }
-            }
+                    ..job
+                },
+            },
         }
     }
 
     /// Checks the server before any call, whatever the settings: the saved
     /// model as the server has it. Waits when the provider is unavailable
     /// or hasn't the model; a failed attempt when the check otherwise fails.
-    fn check_server(&self, job: &CategorizationJob) -> Result<LlmModel, Skip> {
+    fn check_server(&self, job: &CategorizationJob) -> Result<CheckedModel, Skip> {
         let model = job.call.model.as_str();
-        self.llm_server_repository
-            .find(&job.connection)
-            .map_err(|error| Skip::from_server_error(error, job))?
-            .model(model)
-            .cloned()
-            .with_context(|| job.connection.missing_model(model))
-            .map_err(Skip::Unavailable)
+        match job.preferences.categorization_engine {
+            CategorizationEngine::Chat => {
+                let connection = job
+                    .connection
+                    .as_ref()
+                    .context("no Ollama URL is saved")
+                    .map_err(Skip::Blocked)?;
+                self.llm_server_repository
+                    .find(connection)
+                    .map_err(|error| Skip::from_server_error(error, job))?
+                    .model(model)
+                    .cloned()
+                    .with_context(|| connection.missing_model(model))
+                    .map(CheckedModel::Chat)
+                    .map_err(Skip::Unavailable)
+            }
+            CategorizationEngine::Decisions => {
+                let server = self
+                    .decision_repository
+                    .find()
+                    .map_err(|error| Skip::from_server_error(error, job))?;
+                match server.models.iter().any(|listed| listed.name == model) {
+                    true => Ok(CheckedModel::Decision),
+                    false => Err(Skip::Unavailable(anyhow!(
+                        "{model} isn't listed by OpenRouter"
+                    ))),
+                }
+            }
+        }
     }
 
     /// Re-queues the categorization once Ollama may be back, leaving the
@@ -463,6 +502,9 @@ impl VideoCategorizer {
         video: &Video,
         job: &'a CategorizationJob,
     ) -> Result<Vec<Rejection<'a>>, Stop> {
+        if job.preferences.categorization_engine == CategorizationEngine::Decisions {
+            return self.rejected_decision_categories(video, job);
+        }
         let rejected = self.ask(video, job, &job.pending, Call::First, Thinking::AsAsked)?;
         let rejected =
             self.retry_without_thinking(video, job, &job.pending, rejected, Call::First)?;
@@ -484,9 +526,13 @@ impl VideoCategorizer {
         let thinks = job.thinking && !dropped;
         let question =
             CategorizationQuestion::new(video, &job.owner.source_name, &job.subject, categories);
+        let connection = job
+            .connection
+            .as_ref()
+            .context("no LLM connection is saved")?;
         let reply = self
             .llm_server_repository
-            .chat(&job.connection, &question.chat(&job.call, thinks))
+            .chat(connection, &question.chat(&job.call, thinks))
             .map_err(Stop::from_chat_error)?;
         Self::log_call(video, categories, call, thinking, thinks, &reply, started);
         if reply.stopped_at_limit {
@@ -607,6 +653,149 @@ impl VideoCategorizer {
             "video categorized"
         );
         Ok(())
+    }
+
+    /// Asks the decision model about every pending category in one request,
+    /// then each one left unanswered or rejected alone in the same run; the
+    /// ones rejected, with why.
+    fn rejected_decision_categories<'a>(
+        &self,
+        video: &Video,
+        job: &'a CategorizationJob,
+    ) -> Result<Vec<Rejection<'a>>, Stop> {
+        let rejected = self.ask_decision(video, job, &job.pending, Call::First)?;
+        let rejected = match job.pending.len() {
+            1 => rejected,
+            _ => rejected
+                .into_iter()
+                .map(|rejection| {
+                    Self::log_falling_back(video, rejection.category, &rejection.reason);
+                    let alone = std::slice::from_ref(rejection.category);
+                    self.ask_decision(video, job, alone, Call::Fallback)
+                })
+                .collect::<Result<Vec<_>, Stop>>()?
+                .into_iter()
+                .flatten()
+                .collect(),
+        };
+        rejected
+            .iter()
+            .for_each(|rejection| Self::log_rejected(video, rejection.category, &rejection.reason));
+        Ok(rejected)
+    }
+
+    /// One decision request about `categories`, storing each usable verdict;
+    /// the ones refused, missing or rejected by the call, with why.
+    fn ask_decision<'a>(
+        &self,
+        video: &Video,
+        job: &CategorizationJob,
+        categories: &'a [Category],
+        call: Call,
+    ) -> Result<Vec<Rejection<'a>>, Stop> {
+        let started = Instant::now();
+        let question =
+            CategorizationQuestion::new(video, &job.owner.source_name, &job.subject, categories);
+        let request = question.decision_request(&job.call);
+        let reply = match self.decision_repository.decide(&request) {
+            Ok(reply) => reply,
+            Err(error) if error.is::<DecisionEngineUnavailable>() => {
+                return Err(Stop::Unavailable(error));
+            }
+            Err(error) if error.is::<DecisionCallRejected>() => {
+                return Ok(Self::rejected_all(
+                    categories,
+                    &format!("{error:#}"),
+                    RejectionKind::Retryable,
+                ));
+            }
+            Err(error) => return Err(Stop::Server(error)),
+        };
+        Self::log_decision_call(video, categories, call, &reply, started);
+        categories
+            .iter()
+            .zip(request.questions.iter())
+            .filter_map(|(category, question)| {
+                let probability = reply
+                    .answers
+                    .iter()
+                    .find(|answer| answer.key == question.key)
+                    .and_then(|answer| answer.probability);
+                probability.map_or_else(
+                    || {
+                        Some(Ok(Rejection {
+                            category,
+                            reason: "its answer isn't usable".to_string(),
+                            kind: RejectionKind::Retryable,
+                        }))
+                    },
+                    |probability| {
+                        self.store_decision(video, job, category, probability)
+                            .err()
+                            .map(|error| Err(Stop::Failed(error)))
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// Applies `category`'s decision verdict, unless the pair changed during
+    /// the call.
+    fn store_decision(
+        &self,
+        video: &Video,
+        job: &CategorizationJob,
+        category: &Category,
+        probability: f64,
+    ) -> anyhow::Result<()> {
+        let verdict = VideoCategoryVerdict::decided(
+            video.id.clone(),
+            category.id.clone(),
+            probability,
+            job.preferences.openrouter.categorization_threshold,
+            &job.call.model,
+            self.clock.now(),
+        );
+        let stored =
+            self.video_category_assigner
+                .apply_verdict_if(&verdict, &job.owner.source, &|| {
+                    self.still_pending(video, job, category)
+                })?;
+        if !stored {
+            info!(
+                video_id = %video.id,
+                category = %category.name.as_str(),
+                "dropped a verdict: the pair was decided or changed during its call"
+            );
+            return Ok(());
+        }
+        info!(
+            video_id = %video.id,
+            category = %category.name.as_str(),
+            verdict = %verdict.verdict.as_str(),
+            probability,
+            "video categorized"
+        );
+        Ok(())
+    }
+
+    fn log_decision_call(
+        video: &Video,
+        categories: &[Category],
+        call: Call,
+        reply: &DecisionReply,
+        started: Instant,
+    ) {
+        info!(
+            video_id = %video.id,
+            categories = %Self::names(categories),
+            fallback = matches!(call, Call::Fallback),
+            input_tokens = reply.input_tokens,
+            output_tokens = reply.output_tokens,
+            cost_usd = ?reply.cost_usd,
+            duration_seconds = started.elapsed().as_secs_f64(),
+            "asked the decision model"
+        );
     }
 
     /// Why the whole call is rejected, and how, if it is: refused, or

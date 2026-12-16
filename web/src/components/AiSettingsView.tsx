@@ -14,15 +14,18 @@ import {
   useCheckOpenAi,
   useOllama,
   useOpenAi,
+  useOpenRouter,
   usePreferences,
   useSavePreferences,
 } from '@/api/queries'
 import type {
   AiProvider,
   AnthropicServer,
+  CategorizationEngine,
   Effort,
   OllamaServer,
   OpenAiServer,
+  OpenRouterServer,
   Preferences,
   PreferencesPatch,
 } from '@/api/types'
@@ -90,6 +93,7 @@ function AiSettings({ saved }: { saved: Preferences }) {
   const aiOff = !form.ai_enabled
   const onAnthropic = form.ai_provider === 'anthropic'
   const onOpenAi = form.ai_provider === 'openai'
+  const onDecisions = form.categorization_engine === 'decisions'
   // Saved before the key or URL was removed: only what is available can be picked now.
   const keyRemoved = !saved.anthropic_available && saved.ai_provider === 'anthropic'
   const urlRemoved = !saved.openai_available && saved.ai_provider === 'openai'
@@ -144,6 +148,9 @@ function AiSettings({ saved }: { saved: Preferences }) {
   const checkOpenAi = useCheckOpenAi()
   const [openAiModelsWanted, setOpenAiModelsWanted] = useState(saved.ai_provider === 'openai')
   const { data: openai } = useOpenAi(saved.openai_available && openAiModelsWanted)
+  const { data: openrouter } = useOpenRouter(
+    saved.openrouter_available && onDecisions,
+  )
   const models = onAnthropic
     ? anthropic?.models.map((model) => model.name)
     : onOpenAi
@@ -228,6 +235,15 @@ function AiSettings({ saved }: { saved: Preferences }) {
   const save = () => {
     if (hasInvalidNumber(patch)) {
       setSaveError('Context length and temperature must be numbers')
+      savedFlash.clear()
+      return
+    }
+    const threshold = patch.openrouter_categorization_threshold
+    if (
+      threshold !== undefined &&
+      (threshold < 0 || threshold > 1)
+    ) {
+      setSaveError(`Threshold must be between 0 and 1 (got ${threshold})`)
       savedFlash.clear()
       return
     }
@@ -446,16 +462,61 @@ function AiSettings({ saved }: { saved: Preferences }) {
             />
           }
         >
-          <ModelField
-            id="categorization-model"
-            name="Categorization model"
-            models={models}
-            missing={missingModel}
-            placeholder={onOpenAi ? 'Pick a model' : undefined}
-            value={form[categorizationModelKey]}
-            disabled={aiOff || !categorizationOn}
-            onChange={(value) => set(categorizationModelKey, value)}
-          />
+          {!saved.openrouter_available &&
+            saved.categorization_engine === 'decisions' && (
+              <p className="text-sm text-destructive">
+                Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart
+                yarrtube.
+              </p>
+            )}
+          {categorizationOn && (
+            <EngineChoice
+              engine={form.categorization_engine}
+              disabled={aiOff}
+              showDecisions={saved.openrouter_available}
+              onChange={(value) => set('categorization_engine', value)}
+            />
+          )}
+          {!onDecisions && (
+            <ModelField
+              id="categorization-model"
+              name="Categorization model"
+              models={models}
+              missing={missingModel}
+              placeholder={onOpenAi ? 'Pick a model' : undefined}
+              value={form[categorizationModelKey]}
+              disabled={aiOff || !categorizationOn}
+              onChange={(value) => set(categorizationModelKey, value)}
+            />
+          )}
+          {onDecisions && categorizationOn && (
+            <>
+              <DecisionModelField
+                server={openrouter}
+                value={form.openrouter_categorization_model}
+                disabled={aiOff}
+                onChange={(value) => set('openrouter_categorization_model', value)}
+              />
+              <Field id="openrouter-categorization-threshold" label="Threshold">
+                <Input
+                  id="openrouter-categorization-threshold"
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={form.openrouter_categorization_threshold}
+                  disabled={aiOff}
+                  onChange={(event) =>
+                    set('openrouter_categorization_threshold', event.target.value)
+                  }
+                />
+                <p className="text-sm text-muted-foreground">
+                  A video is put in a category when the decision model&apos;s probability is at
+                  or above it.
+                </p>
+              </Field>
+            </>
+          )}
           {categorizationOn && (
             <>
               <SwitchRow
@@ -466,7 +527,7 @@ function AiSettings({ saved }: { saved: Preferences }) {
                 disabled={aiOff}
                 onChange={(value) => set('categorization_without_summary', value)}
               />
-              {onAnthropic || onOpenAi ? (
+              {!onDecisions && (onAnthropic || onOpenAi ? (
                 <EffortField
                   name="Categorization effort"
                   value={
@@ -546,7 +607,7 @@ function AiSettings({ saved }: { saved: Preferences }) {
                     </>
                   )}
                 </>
-              )}
+              ))}
               <PromptDisclosure
                 isDefault={
                   saved.categorization_prompt_is_default &&
@@ -628,6 +689,126 @@ function AiSettings({ saved }: { saved: Preferences }) {
         onSave={save}
       />
     </>
+  )
+}
+
+/** Where categorization calls go: the chat provider or OpenRouter's decision models. */
+function EngineChoice({
+  engine,
+  disabled,
+  showDecisions,
+  onChange,
+}: {
+  engine: CategorizationEngine
+  disabled: boolean
+  showDecisions: boolean
+  onChange: (value: CategorizationEngine) => void
+}) {
+  const engines: { value: CategorizationEngine; label: string; description: string }[] = [
+    {
+      value: 'chat',
+      label: 'Chat model',
+      description: 'Your AI provider turns each video into categories from its summary.',
+    },
+    ...(showDecisions
+      ? [
+          {
+            value: 'decisions' as const,
+            label: 'Decision model',
+            description:
+              "OpenRouter's decision models answer a yes/no question per category with a probability. Faster and cheaper.",
+          },
+        ]
+      : []),
+  ]
+  return (
+    <div role="radiogroup" aria-label="Categorization engine" className="flex flex-wrap gap-3">
+      {engines.map((option) => {
+        const selected = engine === option.value
+        return (
+          <label
+            key={option.value}
+            className={cn(
+              'flex min-w-56 flex-1 cursor-pointer items-start gap-3 rounded-lg border p-4 text-sm',
+              selected ? 'border-primary bg-accent ring-1 ring-primary' : 'border-border',
+            )}
+          >
+            <input
+              type="radio"
+              name="categorization-engine"
+              value={option.value}
+              checked={selected}
+              disabled={disabled}
+              aria-labelledby={`engine-${option.value}-label`}
+              aria-describedby={`engine-${option.value}-description`}
+              onChange={() => onChange(option.value)}
+              className="mt-0.5 accent-primary"
+            />
+            <span className="flex flex-col gap-0.5">
+              <span id={`engine-${option.value}-label`} className="font-medium text-foreground">
+                {option.label}
+              </span>
+              <span id={`engine-${option.value}-description`} className="text-muted-foreground">
+                {option.description}
+              </span>
+            </span>
+          </label>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The decision model picker: OpenRouter's models when known, else a text field. */
+function DecisionModelField({
+  server,
+  value,
+  disabled,
+  onChange,
+}: {
+  server: OpenRouterServer | undefined
+  value: string
+  disabled: boolean
+  onChange: (value: string) => void
+}) {
+  const models = server?.models.map((model) => model.name)
+  if (!models) {
+    return (
+      <Field id="categorization-model" label="Model">
+        <Input
+          id="categorization-model"
+          aria-label="Categorization model"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </Field>
+    )
+  }
+  const options = [
+    ...(value === '' ? [{ value: '', label: 'Pick a model' }] : []),
+    ...models.map((model) => ({ value: model, label: model })),
+    ...(value !== '' && !models.includes(value)
+      ? [{ value, label: `${value} (not available)` }]
+      : []),
+  ]
+  return (
+    <Field id="categorization-model" label="Model">
+      <select
+        id="categorization-model"
+        aria-label="Categorization model"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        className={SELECT_CLASS}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
   )
 }
 

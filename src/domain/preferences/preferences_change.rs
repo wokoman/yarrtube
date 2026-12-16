@@ -1,6 +1,7 @@
 use super::{
-    AiProvider, CategorizationModel, CategorizationPrompt, ContextLength, PlaylistOrder,
-    PlaylistWatched, SummaryModel, SummaryPrompt, TaggingModel, Temperature, Theme,
+    AiProvider, CategorizationEngine, CategorizationModel, CategorizationPrompt, ContextLength,
+    PlaylistOrder, PlaylistWatched, SummaryModel, SummaryPrompt, TaggingModel, Temperature, Theme,
+    Threshold,
 };
 use crate::domain::llm_server::{Effort, OllamaUrl};
 
@@ -27,6 +28,7 @@ pub struct PreferencesChange {
     pub summaries_prompt: Option<Option<SummaryPrompt>>,
     pub categorization_enabled: Option<bool>,
     pub categorization_without_summary: Option<bool>,
+    pub categorization_engine: Option<CategorizationEngine>,
     pub categorization_model: Option<CategorizationModel>,
     /// `Some(None)` goes back to Auto.
     pub categorization_context_length: Option<Option<ContextLength>>,
@@ -34,6 +36,9 @@ pub struct PreferencesChange {
     pub categorization_thinking: Option<bool>,
     /// `Some(None)` goes back to the shipped prompt.
     pub categorization_prompt: Option<Option<CategorizationPrompt>>,
+    /// `Some(None)` clears the decision model.
+    pub openrouter_categorization_model: Option<Option<CategorizationModel>>,
+    pub openrouter_categorization_threshold: Option<Threshold>,
     pub anthropic_summaries_model: Option<SummaryModel>,
     pub anthropic_summaries_effort: Option<Effort>,
     pub anthropic_categorization_model: Option<CategorizationModel>,

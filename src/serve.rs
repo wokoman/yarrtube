@@ -6,9 +6,9 @@ use crate::domain::services::{
     CategoryUpdater, CategoryVideoCollector, CategoryViewSearcher, ChannelAvatarRestorer,
     ChannelCreator, ChannelDeleter, ChannelPreviewer, ChannelUpdater, ChannelVideoReconciler,
     ChannelViewSearcher, ChapterFetcher, DaemonHealthSearcher, DaemonHealthSearcherApi,
-    DirectorySearcher, HomeMetricsReader, HomeSignalsReader, HomeVisitRecorder,
-    InternalVideoReconciler, LlmServerSearcher, MetadataGenerator, PlaylistCreator,
-    PlaylistDeleter, PlaylistPreviewer, PlaylistUpdater, PlaylistVideoReconciler,
+    DecisionModelSearcher, DirectorySearcher, HomeMetricsReader, HomeSignalsReader,
+    HomeVisitRecorder, InternalVideoReconciler, LlmServerSearcher, MetadataGenerator,
+    PlaylistCreator, PlaylistDeleter, PlaylistPreviewer, PlaylistUpdater, PlaylistVideoReconciler,
     PlaylistViewSearcher, PlexEpisodeFinder, PlexFolderScanner, PlexLabelSyncer,
     PlexLabelSyncerApi, PlexStatusSearcher, PlexSyncRequester, PlexWatchSyncer, PlexWatchSyncerApi,
     PreferencesSearcher, PreferencesUpdater, QualityUpgrader, ShowFileWriter, ShowMover,
@@ -28,6 +28,9 @@ use crate::infrastructure::repositories::anthropic_llm_server_repository::{
 };
 use crate::infrastructure::repositories::openai_llm_server_repository::{
     OpenAiApiKey, OpenAiConfig,
+};
+use crate::infrastructure::repositories::openrouter_decisions_repository::{
+    DEFAULT_OPENROUTER_API_URL, OpenRouterApiKey, OpenRouterConfig,
 };
 use crate::infrastructure::repositories::plex_library_repository::{
     HttpPlexLibraryRepository, PlexConfig, PlexLibraryRepository,
@@ -188,6 +191,7 @@ pub(crate) fn build_infrastructure() -> Result<InfrastructureContainer> {
         ytdlp_path: target_path(),
         anthropic: anthropic_config(),
         openai: openai_config()?,
+        openrouter: openrouter_config(),
     })
 }
 
@@ -519,6 +523,29 @@ fn openai_config_from(
     }))
 }
 
+/// OpenRouter's API, present only with a non-empty
+/// `YARRTUBE_OPENROUTER_API_KEY`; `YARRTUBE_OPENROUTER_API_URL` (default
+/// `https://openrouter.ai/api/v1`) points it at a fake in tests.
+fn openrouter_config() -> Option<OpenRouterConfig> {
+    openrouter_config_from(
+        non_empty_env("YARRTUBE_OPENROUTER_API_KEY"),
+        non_empty_env("YARRTUBE_OPENROUTER_API_URL"),
+    )
+}
+
+fn openrouter_config_from(
+    api_key: Option<String>,
+    api_url: Option<String>,
+) -> Option<OpenRouterConfig> {
+    let api_key = api_key.filter(|key| !key.trim().is_empty())?;
+    Some(OpenRouterConfig {
+        api_url: api_url
+            .filter(|url| !url.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_OPENROUTER_API_URL.to_string()),
+        api_key: OpenRouterApiKey::new(api_key),
+    })
+}
+
 fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
@@ -710,6 +737,7 @@ fn api_services(
             infrastructure.category_lock.clone(),
             infrastructure.category_repository.clone(),
             categorization_resetter(infrastructure),
+            video_category_assigner(infrastructure),
             infrastructure.available,
             plex_label_syncer,
             tag_backfiller(infrastructure),
@@ -717,6 +745,10 @@ fn api_services(
         llm_server_searcher: LlmServerSearcher::new(
             infrastructure.llm_server_repository.clone(),
             infrastructure.available,
+        ),
+        decision_model_searcher: DecisionModelSearcher::new(
+            infrastructure.decision_repository.clone(),
+            infrastructure.available.openrouter,
         ),
         video_category_choice_searcher: VideoCategoryChoiceSearcher::new(
             infrastructure.video_repository.clone(),
@@ -1221,6 +1253,7 @@ fn video_categorizer(infrastructure: &InfrastructureContainer) -> Arc<VideoCateg
         infrastructure.clock.clone(),
         infrastructure.video_repository.clone(),
         categorization_resetter(infrastructure),
+        infrastructure.decision_repository.clone(),
     ))
 }
 
@@ -1614,6 +1647,31 @@ mod tests {
             .map(|key| anthropic_config_from(key.map(str::to_string), None).is_some());
 
         assert_eq!(configs, [false, false, false]);
+    }
+
+    #[test]
+    fn it_should_have_no_openrouter_config_for_an_empty_key() {
+        let configs = [None, Some(""), Some("   ")]
+            .map(|key| openrouter_config_from(key.map(str::to_string), None).is_some());
+
+        assert_eq!(configs, [false, false, false]);
+    }
+
+    #[test]
+    fn it_should_default_the_openrouter_api_url() {
+        let urls = [None, Some(""), Some("http://127.0.0.1:9999")].map(|url| {
+            openrouter_config_from(Some("sk-or-test".to_string()), url.map(str::to_string))
+                .map(|config| config.api_url)
+        });
+
+        assert_eq!(
+            urls,
+            [
+                Some(DEFAULT_OPENROUTER_API_URL.to_string()),
+                Some(DEFAULT_OPENROUTER_API_URL.to_string()),
+                Some("http://127.0.0.1:9999".to_string()),
+            ]
+        );
     }
 
     #[test]
@@ -2047,6 +2105,7 @@ mod tests {
             ytdlp_path: PathBuf::from("yt-dlp"),
             anthropic: None,
             openai: None,
+            openrouter: None,
         })
         .unwrap()
     }

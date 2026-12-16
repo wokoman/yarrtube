@@ -1,6 +1,7 @@
 use crate::domain::llm_server::{Effort, LlmModel};
 use crate::domain::preferences::{
-    AnthropicSettings, CategorizationPrompt, CategorizationSettings, ContextLength, OpenAiSettings,
+    AnthropicSettings, CategorizationModel, CategorizationPrompt, CategorizationSettings,
+    ContextLength, OpenAiSettings,
 };
 
 /// What each call of one categorization sends, resolved from the provider.
@@ -23,6 +24,18 @@ impl CategorizationCall {
             prompt: settings.effective_prompt(),
             context_length,
             temperature: settings.temperature.value(),
+            effort: Effort::default(),
+        }
+    }
+
+    /// The saved decision model and prompt; context length, temperature and
+    /// effort are unused.
+    pub fn decisions(model: &CategorizationModel, prompt: CategorizationPrompt) -> Self {
+        Self {
+            model: model.as_str().to_string(),
+            prompt,
+            context_length: ContextLength::default(),
+            temperature: 0.0,
             effort: Effort::default(),
         }
     }

@@ -77,6 +77,26 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think      # again with t
   summary, and the same line saying there is no summary. Videos without a
   summary in `videos.json` are asked about too. The run's mode is fixed when
   it starts.
+- **Decisions**: `--provider openrouter` runs the model on OpenRouter's
+  Decisions API (`POST /api/v1/decisions`) instead of chat completions, with
+  the key in `YARRTUBE_OPENROUTER_API_KEY` (else the pi CLI's
+  `~/.pi/agent/auth.json`, never printed). One request per video, one `noul`
+  question per category: `state` is the video details, `instructions` the
+  category description plus the `v2` rules, `criteria` the prompt's `Belongs:`
+  and `Does not belong:` lines. One request covers every category, so
+  `--batch` doesn't apply, and no text comes back: rows store `p` where chat
+  rows store `reason`, and `belongs` is `p >= --threshold` (default 0.5). The
+  report sweeps thresholds 0.05–0.95 and ends with tokens and the exact
+  `usage.cost` charged. `--run <id> --threshold T` re-scores the stored
+  probabilities without calling the model.
+- **Radius**: `--provider radius` runs the same one-question-per-category
+  decision mode against Radius's decision models (`POST
+  https://radius.pi.dev/v1/decision`, token from `YARRTUBE_RADIUS_API_KEY`
+  else the pi CLI's `~/.pi/agent/auth.json`, never printed). Difference in
+  shape: `state` is an object, questions are `bool` with required
+  `criteria.true`/`criteria.false`, and rows store the answer's
+  `probability` and the exact `usage.cost.total`. Threshold, sweep and
+  `--run --threshold` work as for OpenRouter.
 - **Batch**: `--batch` asks as the app does: every category in one call per
   video, with prompt [`v2-batch`](../../prompts/categorization/v2-batch.md)
   and a schema keyed by category name. `num_ctx` is the app's Auto for the
@@ -97,6 +117,8 @@ python3 -I evals/categories/eval.py --model qwen3:4b --think --batch   # one cal
 python3 -I evals/categories/eval.py --provider anthropic --model claude-haiku-5-5 --batch --effort low
 YARRTUBE_OPENAI_API_URL=https://llm.oddin.gg/v1 YARRTUBE_OPENAI_API_KEY=... \
   python3 -I evals/categories/eval.py --provider openai --model deepseek-v4.1-flash --batch --no-summary
+python3 -I evals/categories/eval.py --provider openrouter --model typesafe/jev-1.14
+python3 -I evals/categories/eval.py --provider radius --model jev
 ```
 
 `--limit 10` run first: thinking with an enforced JSON format hasn't been tried

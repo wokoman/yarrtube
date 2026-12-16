@@ -8,7 +8,7 @@ pub struct ResolvedPreferences {
     pub preferences: Preferences,
     pub categorization_context_length: ContextLength,
     /// Which providers the environment configures: an Anthropic key, an
-    /// OpenAI-compatible URL.
+    /// OpenAI-compatible URL, an OpenRouter key.
     pub available: ProviderAvailability,
 }
 

@@ -503,6 +503,7 @@ run_contract() {
     run_phase "tests" cargo cargo test --locked -- --ignored youtube_contract
   run_anthropic_contract
   run_openai_contract
+  run_openrouter_contract
 }
 
 # The Anthropic adapter's `#[ignore]`d test against the real API (module
@@ -530,6 +531,19 @@ run_openai_contract() {
     YARRTUBE_OPENAI_API_KEY="${YARRTUBE_OPENAI_API_KEY:-}" \
     YARRTUBE_OPENAI_CONTRACT_MODEL="$YARRTUBE_OPENAI_CONTRACT_MODEL" \
     run_phase "tests" cargo cargo test --locked -- --ignored openai_contract
+}
+
+# The OpenRouter adapter's `#[ignore]`d test against the real Decisions API
+# (module `openrouter_contract_tests`): it lists the models and makes one tiny
+# call, billed to the key. Without a key there's nothing to call, so it's
+# skipped.
+run_openrouter_contract() {
+  step "OpenRouter contract tests"
+  if [[ -z "${YARRTUBE_OPENROUTER_API_KEY:-}" ]]; then
+    echo "  - skipped: YARRTUBE_OPENROUTER_API_KEY isn't set"
+    return
+  fi
+  run_phase "tests" cargo cargo test --locked -- --ignored openrouter_contract
 }
 
 # Builds the release Docker image (or takes `E2E_IMAGE`), runs it with fresh

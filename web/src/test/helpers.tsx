@@ -25,6 +25,8 @@ import type {
   OpenAiModel,
   OpenAiServer,
   OllamaServer,
+  OpenRouterModel,
+  OpenRouterServer,
   PlaylistListItem,
   PlexConnection,
   PlexStatus,
@@ -416,6 +418,10 @@ export function aPreferences(overrides: Partial<Preferences> = {}): Preferences 
     summaries_prompt_is_default: true,
     categorization_enabled: false,
     categorization_without_summary: false,
+    categorization_engine: 'chat',
+    openrouter_available: false,
+    openrouter_categorization_model: null,
+    openrouter_categorization_threshold: 0.55,
     categorization_model: 'qwen3:4b',
     categorization_context_length: 4096,
     categorization_context_length_is_auto: true,
@@ -539,6 +545,28 @@ export function anOpenAiServer(overrides: Partial<OpenAiServer> = {}): OpenAiSer
     models: [
       anOpenAiModel(),
       anOpenAiModel({ name: 'glm-5.3-flash', context_window: 1048576 }),
+    ],
+    ...overrides,
+  }
+}
+
+export function anOpenRouterModel(overrides: Partial<OpenRouterModel> = {}): OpenRouterModel {
+  return {
+    name: 'nace-ai/drex-max-v2',
+    display_name: 'Drex Max v2',
+    context_window: 128000,
+    ...overrides,
+  }
+}
+
+export function anOpenRouterServer(overrides: Partial<OpenRouterServer> = {}): OpenRouterServer {
+  return {
+    models: [
+      anOpenRouterModel(),
+      anOpenRouterModel({
+        name: 'perplexity/pplx-decider-flash-v1.3:free',
+        display_name: 'Perplexity Decider Flash',
+      }),
     ],
     ...overrides,
   }

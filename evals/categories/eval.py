@@ -7,13 +7,18 @@
     python3 -I evals/categories/eval.py --model qwen3:4b --think
     python3 -I evals/categories/eval.py --model qwen3:4b --think --batch  # one call per video, as the app asks
     python3 -I evals/categories/eval.py --provider anthropic --model claude-haiku-5-5 --batch --effort low
+    python3 -I evals/categories/eval.py --provider openrouter --model typesafe/jev-1.14
+    python3 -I evals/categories/eval.py --provider radius --model jev
     python3 -I evals/categories/eval.py --run <run-id>                  # resume / re-score
 
 Inputs: videos.json, labels.md (filled by hand), category-prompts.md and
 prompts/categorization/<version>.md. Verdicts are cached in
 results/<run-id>/verdicts.jsonl, so an interrupted run resumes. Needs Ollama
-(OLLAMA_URL, default http://localhost:11434), or YARRTUBE_ANTHROPIC_API_KEY
-with --provider anthropic. Docs: evals/categories/README.md.
+(OLLAMA_URL, default http://localhost:11434), YARRTUBE_ANTHROPIC_API_KEY
+with --provider anthropic, YARRTUBE_OPENROUTER_API_KEY (or the pi CLI's
+~/.pi/agent/auth.json) with --provider openrouter for the Decisions API, or
+YARRTUBE_RADIUS_API_KEY (or ~/.pi/agent/auth.json) with --provider radius
+for Radius's decision models. Docs: evals/categories/README.md.
 """
 import argparse, datetime, glob, hashlib, importlib.util, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
@@ -75,6 +80,12 @@ Answer in JSON with one entry per category, keyed by its name: "reason", one sen
 covers and how it fits that category, then "belongs", true or false."""
 MAX_WRONG_PER_CATEGORY = 1  # the pass bar, see decisions.md
 PROVIDERS = ("ollama", "anthropic", "openai")
+OPENROUTER_URL = "https://openrouter.ai/api/v1/decisions"
+OPENROUTER_KEY = "YARRTUBE_OPENROUTER_API_KEY"
+RADIUS_URL = "https://radius.pi.dev/v1/decision"
+RADIUS_KEY = "YARRTUBE_RADIUS_API_KEY"
+DECISION_PROVIDERS = ("openrouter", "radius")  # both answer noul / bool probabilities
+DECISION_THRESHOLD = 0.5  # belongs when the noul probability is at least this
 
 
 def auto_num_ctx(categories):
@@ -220,6 +231,54 @@ def batch_user_message(video, categories, no_summary=False):
                 chapter_list=chapters or "(none)", summary=video["summary"], category_list=listed)
 
 
+def video_details(video):
+    """The video's title, channel, duration, chapters and summary: the state a decisions call reads."""
+    chapters = "\n".join(f"{summaries_eval.clock(c['start_seconds'])} {c['title']}" for c in video["chapters"])
+    return (f"Title: {video['title']}\nChannel: {video['channel']}\n"
+            f"Duration: {video['duration_seconds'] // 60} minutes\nChapters:\n{chapters or '(none)'}\n"
+            f"Summary: {video['summary']}")
+
+
+def slug(name):
+    """A category name as a question key: 1-64 ASCII letters, digits and underscores."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def decision_question(system, name, prompt):
+    """A category prompt as a noul question: the description and shared rules
+    ask; the Belongs / Does not belong lines are the true / false criteria."""
+    description, rest = prompt.split("\nBelongs:", 1)
+    belongs, does_not = rest.split("\nDoes not belong:", 1)
+    rules = system.split("Rules:", 1)[1].strip()
+    return {"type": "noul",
+            "instructions": f'Does this YouTube video belong in the category "{name}"?\n\n{description.strip()}\n\nRules:\n{rules}',
+            "criteria": {"true": belongs.strip(), "false": does_not.strip()}}
+
+
+def pi_auth(provider):
+    """The pi CLI's login token for `provider` from ~/.pi/agent/auth.json, or None."""
+    try:
+        return json.load(open(os.path.expanduser("~/.pi/agent/auth.json"), encoding="utf-8"))[provider]["access"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def openrouter_key():
+    """The OpenRouter key: env first, else the pi CLI's own login; never printed."""
+    key = os.environ.get(OPENROUTER_KEY) or os.environ.get("OPENROUTER_API_KEY") or pi_auth("openrouter")
+    if not key:
+        sys.exit(f"--provider openrouter needs {OPENROUTER_KEY} set")
+    return key
+
+
+def radius_key():
+    """The Radius token: env first, else the pi CLI's own OAuth login; never printed."""
+    key = os.environ.get(RADIUS_KEY) or os.environ.get("RADIUS_API_KEY") or pi_auth("radius")
+    if not key:
+        sys.exit(f"--provider radius needs {RADIUS_KEY} set")
+    return key
+
+
 def batch_schema(names):
     """--batch: one {reason, belongs} object per category, all required."""
     one = {"type": "object", "properties": {"reason": {"type": "string"}, "belongs": {"type": "boolean"}},
@@ -293,6 +352,117 @@ def ask(meta, schema, system, user):
     return {**row, **verdict} if verdict else {**row, "error": f"unusable answer: {text[:300]}"}
 
 
+def parse_decision(reply, name):
+    """One category's noul answer as a probability, or None when it wasn't answered."""
+    answer = (reply.get("answers") or {}).get(slug(name))
+    if isinstance(answer, dict) and answer.get("type") == "noul" and isinstance(answer.get("noul"), (int, float)):
+        return float(answer["noul"])
+    return None
+
+
+def decisions_call(meta, system, video, categories):
+    """One decision request per video, to the run's provider adapter."""
+    if provider(meta) == "radius":
+        return radius_call(meta, system, video, categories)
+    return openrouter_call(meta, system, video, categories)
+
+
+def radius_call(meta, system, video, categories):
+    """Radius's decision endpoint: state is an object, questions take type `bool`
+    with required criteria, and each answer is its probability of true."""
+    questions = {slug(name): decision_question(system, name, prompt) for name, prompt in categories.items()}
+    state = {"title": video["title"], "channel": video["channel"],
+             "duration_minutes": video["duration_seconds"] // 60,
+             "chapters": [f"{summaries_eval.clock(c['start_seconds'])} {c['title']}" for c in video["chapters"]],
+             "summary": video["summary"]}
+    body = {"model": meta["model"], "context": {"state": state,
+            "questions": {key: {"type": "bool", "instructions": q["instructions"], "criteria": q["criteria"]}
+                          for key, q in questions.items()}}}
+    request = urllib.request.Request(RADIUS_URL, json.dumps(body).encode(), {
+        "Authorization": f"Bearer {radius_key()}", "Content-Type": "application/json"})
+    started = time.time()
+    stats = {"call": f"{video['id']}@{started:.3f}"}
+    try:
+        reply = json.load(urllib.request.urlopen(request, timeout=1800))
+        stats["s"] = round(time.time() - started, 1)
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            error = json.loads(raw)["error"]
+            message = error.get("message", raw) if isinstance(error, dict) else error
+        except (ValueError, KeyError, TypeError):
+            message = raw[:300]
+        stop = "Nothing lost: resume with --run."
+        if e.code == 401:
+            sys.exit(f"Radius rejected {RADIUS_KEY} (401: {message}). {stop}")
+        if e.code == 404:
+            sys.exit(f"Radius has no decision model {meta['model']} ({message}). {stop}")
+        if e.code == 400:
+            return {name: {**stats, "s": round(time.time() - started, 1), "error": str(message)[:300]}
+                    for name in categories}
+        raise  # 429, 5xx: as the OpenRouter path does
+    except (TimeoutError, socket.timeout):
+        return {name: {**stats, "s": round(time.time() - started, 1), "error": "timed out"} for name in categories}
+    except urllib.error.URLError as e:
+        sys.exit(f"can't reach Radius at {RADIUS_URL}: {e.reason}. Nothing lost: resume with --run.")
+    usage = reply.get("usage") or {}
+    cost = usage.get("cost") or {}
+    stats = {**stats, "in": usage.get("input"), "out": usage.get("output"),
+             "cost": cost.get("total") if isinstance(cost, dict) else cost}
+    rows = {}
+    for name in categories:
+        answer = (reply.get("answers") or {}).get(slug(name))
+        p = float(answer["probability"]) if isinstance(answer, dict) and answer.get("type") == "bool" \
+            and isinstance(answer.get("probability"), (int, float)) else None
+        rows[name] = ({**stats, "p": p, "belongs": p >= meta["threshold"]} if p is not None else
+                      {**stats, "error": f"no bool answer: {answer!r}"})
+    return rows
+
+
+def openrouter_call(meta, system, video, categories, retries=3):
+    """The Decisions API: one request per video, one noul question per category;
+    one row per category carrying the call's stats, cost and probability."""
+    body = {"model": meta["model"], "state": video_details(video),
+            "questions": {slug(name): decision_question(system, name, prompt) for name, prompt in categories.items()}}
+    request = urllib.request.Request(OPENROUTER_URL, json.dumps(body).encode(), {
+        "Authorization": f"Bearer {openrouter_key()}", "Content-Type": "application/json"})
+    started = time.time()
+    stats = {"call": f"{video['id']}@{started:.3f}"}
+    try:
+        reply = json.load(urllib.request.urlopen(request, timeout=1800))
+        stats["s"] = round(time.time() - started, 1)
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            message = json.loads(raw)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = raw[:300]
+        stop = "Nothing lost: resume with --run."
+        if e.code in (401, 403):
+            sys.exit(f"OpenRouter rejected {OPENROUTER_KEY} ({e.code}: {message}). {stop}")
+        if e.code in (402, 404):
+            sys.exit(f"OpenRouter: {message} ({e.code}). {stop}")
+        if e.code == 400:
+            return {name: {**stats, "s": round(time.time() - started, 1), "error": message[:300]} for name in categories}
+        if e.code == 429 and retries:  # per-minute provider limits: wait and retry
+            time.sleep(20)
+            return openrouter_call(meta, system, video, categories, retries - 1)
+        raise  # 429 out of retries, 5xx: as the Ollama path does
+    except (TimeoutError, socket.timeout):
+        return {name: {**stats, "s": round(time.time() - started, 1), "error": "timed out"} for name in categories}
+    except urllib.error.URLError as e:
+        sys.exit(f"can't reach OpenRouter at {OPENROUTER_URL}: {e.reason}. Nothing lost: resume with --run.")
+    usage = reply.get("usage") or {}
+    stats = {**stats, "in": usage.get("input_tokens"), "out": usage.get("output_tokens"),
+             "cost": usage.get("cost"), "resolved": reply.get("model")}
+    rows = {}
+    for name in categories:
+        p = parse_decision(reply, name)
+        rows[name] = ({**stats, "p": p, "belongs": p >= meta["threshold"]} if p is not None else
+                      {**stats, "error": f"no noul answer: {(reply.get('answers') or {}).get(slug(name))!r}"})
+    return rows
+
+
 def ask_batch(meta, system, video, categories):
     """--batch: one call about every category in `categories`; one row per
     category, each carrying the whole call's stats and its id."""
@@ -324,6 +494,36 @@ def fall_back(meta, system, video, pending, rows):
     return fallen
 
 
+def run_decisions(out, meta, system, prompts, videos, limit, reused):
+    """--provider openrouter: one Decisions call per video about every pending category."""
+    path = os.path.join(out, "verdicts.jsonl")
+    done = {(r["video"], r["category"]) for r in jsonl(path)}
+    calls = 0
+    for video in videos:
+        if not video.get("summary"):
+            continue
+        pending = {name: p for name, p in prompts["categories"].items() if (video["id"], name) not in done}
+        if not pending:
+            continue
+        for name in list(pending):
+            key = (video["id"], name, sha(pending[name]))
+            if key in reused:
+                append(path, reused[key])
+                del pending[name]
+        if not pending:
+            continue
+        if limit is not None and calls >= limit:
+            return
+        rows = decisions_call(meta, system, video, pending)
+        first = next(iter(rows.values()))
+        print(f"{first['s']:6.1f}s {first.get('in') or 0:6} tok  {video['title'][:50]}", flush=True)
+        for name, row in rows.items():
+            append(path, {"video": video["id"], "category": name, "prompt_sha": sha(pending[name]), **row})
+        calls += 1
+        print("         " + " ".join(
+            f"{name}={r['p']:.2f}" if "p" in r else f"{name}=ERR" for name, r in rows.items()), flush=True)
+
+
 def reusable_rows(run_id, meta):
     """The answers of an earlier run with the same settings, keyed for this one."""
     source = os.path.join(ROOT, "results", run_id)
@@ -332,6 +532,7 @@ def reusable_rows(run_id, meta):
     settings = json.load(open(os.path.join(source, "run.json")))
     keys = ["model", "think", "temperature", "num_ctx", "max_output", "system_sha", "batch", "fallback"]
     keys += ["effort"] if meta.get("provider") == "anthropic" else []  # effort means nothing to Ollama
+    keys += ["threshold"] if provider(meta) in DECISION_PROVIDERS else []
     if any(settings.get(k) != meta.get(k) for k in keys) or provider(settings) != provider(meta):
         sys.exit(f"--reuse: {run_id} has other settings")
     if settings.get("no_summary", False) != meta.get("no_summary", False):  # runs from before the flag have it off
@@ -350,6 +551,8 @@ def run_calls(out, meta, prompts, videos, limit, reuse):
     done = {(r["video"], r["category"]) for r in jsonl(path)}
     reused = reusable_rows(reuse, meta) if reuse else {}
     calls = 0
+    if provider(meta) in DECISION_PROVIDERS:
+        return run_decisions(out, meta, system, prompts, videos, limit, reused)
     for video in videos:
         if not video.get("summary") and not meta.get("no_summary"):
             continue
@@ -400,17 +603,25 @@ def render(run_id, meta, prompts, videos, labels, rows):
     by_id = {v["id"]: v for v in videos}
     categories = list(prompts["categories"])
     labeled = {i for i, l in labels.items() if l is not None}
-    model = (f"model `{meta['model']}` on Anthropic, effort {meta['effort']}, adaptive thinking"
-             if provider(meta) == "anthropic" else
-             f"model `{meta['model']}` on an OpenAI-compatible server"
-             if provider(meta) == "openai" else
-             f"model `{meta['model']}` on Ollama, thinking {'on' if meta['think'] else 'off'}, "
-             f"temperature {meta['temperature']}, num_ctx {meta['num_ctx']}")
-    settings = (f"{model}, prompt {meta['prompt_version']}, "
-                f"max output {meta['max_output'] or 'scaled to the categories asked'}, "
-                + ("one call per video (--batch)" if meta.get("batch") else "one call per video + category")
-                + (", each category left without an answer asked alone" if meta.get("fallback") else "")
-                + (", no summary (title, chapters and the no-summary note)" if meta.get("no_summary") else ""))
+    if provider(meta) in DECISION_PROVIDERS:
+        resolved = sorted({r["resolved"] for r in rows if r.get("resolved")})
+        backend = "OpenRouter Decisions" if provider(meta) == "openrouter" else "Radius decision models"
+        model = (f"model `{meta['model']}` on {backend}"
+                 + (f" (served as `{resolved[0]}`)" if resolved else "")
+                 + f", probability per category, belongs at >= {meta['threshold']}")
+        settings = f"{model}, prompt {meta['prompt_version']}, one call per video, one question per category"
+    else:
+        model = (f"model `{meta['model']}` on Anthropic, effort {meta['effort']}, adaptive thinking"
+                 if provider(meta) == "anthropic" else
+                 f"model `{meta['model']}` on an OpenAI-compatible server"
+                 if provider(meta) == "openai" else
+                 f"model `{meta['model']}` on Ollama, thinking {'on' if meta['think'] else 'off'}, "
+                 f"temperature {meta['temperature']}, num_ctx {meta['num_ctx']}")
+        settings = (f"{model}, prompt {meta['prompt_version']}, "
+                    f"max output {meta['max_output'] or 'scaled to the categories asked'}, "
+                    + ("one call per video (--batch)" if meta.get("batch") else "one call per video + category")
+                    + (", each category left without an answer asked alone" if meta.get("fallback") else "")
+                    + (", no summary (title, chapters and the no-summary note)" if meta.get("no_summary") else ""))
     out = [f"# Categorization eval: {run_id}", "", settings, ""]
     total = len(videos) * len(categories)
     out += [f"{len(rows)} of {total} calls done."]
@@ -435,11 +646,12 @@ def render(run_id, meta, prompts, videos, labels, rows):
             if r["video"] not in labeled:
                 continue
             expected = category in labels[r["video"]]
-            found += expected and r["belongs"]
-            if r["belongs"] and not expected:
+            yes = said_yes(r, meta)
+            found += expected and yes
+            if yes and not expected:
                 bad += 1
                 wrong.append(r)
-            if expected and not r["belongs"]:
+            if expected and not yes:
                 miss += 1
                 missed.append(r)
         positives = sum(category in (labels[r["video"]] or ()) for r in answered)
@@ -449,7 +661,8 @@ def render(run_id, meta, prompts, videos, labels, rows):
 
     def line(r):
         video = by_id[r["video"]]
-        return f"- **{r['category']}** · {video['title']} ({video['channel']}, {video['selection']}): {r.get('reason') or r.get('error')}"
+        detail = r.get("reason") or r.get("error") or (f"p={r['p']:.2f}" if "p" in r else "")
+        return f"- **{r['category']}** · {video['title']} ({video['channel']}, {video['selection']}): {detail}"
 
     if labeled:
         out += ["", "## Wrong: said yes, labeled no", ""] + [line(r) for r in wrong]
@@ -457,9 +670,60 @@ def render(run_id, meta, prompts, videos, labels, rows):
     if errors:
         out += ["", "## Errors: no usable answer", ""] + [line(r) for r in errors]
     out += fallbacks(rows)
+    out += thresholds(meta, prompts, labels, rows)
     out += speed(meta, rows, len(categories))
-    out += ["", "## Tokens", "", summaries_eval.usage_line(meta["model"], list(distinct_calls(rows).values()))]
+    out += ["", "## Tokens", "", usage_line(meta, rows)]
     return "\n".join(out) + "\n"
+
+
+def said_yes(r, meta):
+    """The row's answer under the run's threshold: decisions rows derive it from `p`."""
+    return r["p"] >= meta["threshold"] if "p" in r else r["belongs"]
+
+
+def thresholds(meta, prompts, labels, rows):
+    """Decisions rows only: wrong and missed at each probability threshold, and the best one."""
+    if not any("p" in r for r in rows):
+        return []
+    categories = list(prompts["categories"])
+    labeled = {i for i, l in labels.items() if l is not None}
+    candidates = [round(0.05 * i, 2) for i in range(1, 20)]  # 0.05 .. 0.95
+    table, best = [], None
+    for t in candidates:
+        wrong = missed = passes = 0
+        for category in categories:
+            bad = miss = 0
+            failed = any(r["category"] == category and "error" in r for r in rows)
+            for r in rows:
+                if r["category"] != category or "p" not in r or r["video"] not in labeled:
+                    continue
+                expected = category in labels[r["video"]]
+                yes = r["p"] >= t
+                bad += yes and not expected
+                miss += expected and not yes
+            wrong += bad
+            missed += miss
+            passes += bad <= MAX_WRONG_PER_CATEGORY and not failed
+        table.append(f"| {t:.2f} | {wrong} | {missed} | {passes} / {len(categories)} |")
+        # most categories passing, then fewest wrong + missed, then fewest missed, then closest to 0.5
+        score = (passes, -(wrong + missed), -missed, -wrong, -abs(t - DECISION_THRESHOLD))
+        if best is None or score > best[0]:
+            best = (score, t, wrong, missed, passes)
+    _, bt, bw, bm, bp = best
+    return ["", "## Thresholds", "",
+            f"At {meta['threshold']:.2f}: the scores above. Best by categories passing, then fewest wrong + missed: "
+            f"**{bt:.2f}** ({bw} wrong, {bm} missed, {bp} of {len(categories)} categories pass).",
+            "", "| threshold | wrong | missed | categories passing |", "|---|---|---|---|"] + table
+
+
+def usage_line(meta, rows):
+    """One line on the run's tokens and cost; Decisions models report the exact charge."""
+    calls = list(distinct_calls(rows).values())
+    if provider(meta) in DECISION_PROVIDERS:
+        return (f"{meta['model']}: {len(calls)} calls, {sum(c.get('in') or 0 for c in calls):,} input + "
+                f"{sum(c.get('out') or 0 for c in calls):,} output tokens, "
+                f"${sum(c.get('cost') or 0 for c in calls):.4f} charged")
+    return summaries_eval.usage_line(meta["model"], calls)
 
 
 def fallbacks(rows):
@@ -526,12 +790,15 @@ def main():
     ap.add_argument("--max-output", type=int, help=f"output token cap, for a new run (default {MAX_OUTPUT}; "
                                                    "with --batch, scaled to the categories in each call)")
     ap.add_argument("--temperature", type=float, default=TEMPERATURE, help="for a new run (Ollama only)")
-    ap.add_argument("--provider", choices=PROVIDERS, help="who runs the model, for a new run (default ollama)")
+    ap.add_argument("--provider", choices=PROVIDERS + DECISION_PROVIDERS,
+                    help="who runs the model, for a new run (default ollama); openrouter and radius use decision models")
     ap.add_argument("--no-summary", action="store_true",
                     help="ask about videos without a summary as the app does for a video with no subtitles, "
                          "with --batch: description, genre, YouTube tags and the no-summary note instead of the summary")
     ap.add_argument("--effort", choices=summaries_eval.EFFORTS,
                     help="output_config.effort with --provider anthropic, for a new run (default medium)")
+    ap.add_argument("--threshold", type=float,
+                    help=f"probability at or above which belongs, with --provider openrouter or radius (default {DECISION_THRESHOLD})")
     ap.add_argument("--run", help="existing run id to resume / re-score")
     ap.add_argument("--reuse", help="run id whose answers are copied when settings and category prompt match")
     ap.add_argument("--limit", type=int, help="stop after this many model calls")
@@ -552,15 +819,22 @@ def main():
     if a.max_output and a.max_output > a.num_ctx:
         sys.exit("--max-output can't be over --num-ctx")
     anthropic = a.provider == "anthropic"
+    decisions = a.provider in DECISION_PROVIDERS
     if anthropic and (a.think or a.temperature != TEMPERATURE):
         sys.exit("--think and --temperature are Ollama only: Anthropic uses adaptive thinking and its own sampling")
     if a.provider == "openai" and (a.think or a.temperature != TEMPERATURE):
         sys.exit("--think and --temperature are Ollama only: the OpenAI-compatible call sends neither")
+    if decisions and (a.think or a.temperature != TEMPERATURE or a.batch):
+        sys.exit("--think, --temperature and --batch don't apply to decision models: they take no sampling and one request per video")
+    if a.threshold is not None and a.provider and not decisions:
+        sys.exit("--threshold is for --provider openrouter or radius")
     think = (f"effort-{a.effort or 'medium'}" if anthropic else
              "openai" if a.provider == "openai" else
              "think-on" if a.think else "think-off")
+    if decisions:
+        think = "decisions"
     run_id = a.run or (datetime.datetime.now().strftime("%Y-%m-%d_%H%M") +
-                       f"_prompt-{a.prompt}_{a.model.replace(':', '-')}_{think}" + ("_batch" if a.batch else "")
+                       f"_prompt-{a.prompt}_{a.model.replace(':', '-').replace('/', '-')}_{think}" + ("_batch" if a.batch else "")
                        + ("_no-summary" if a.no_summary else ""))
     out = os.path.join(ROOT, "results", run_id)
     meta_path = os.path.join(out, "run.json")
@@ -577,7 +851,8 @@ def main():
                    "num_ctx": a.num_ctx, "temperature": None if anthropic else a.temperature,
                    "max_output": a.max_output, "batch": a.batch, "fallback": a.batch,
                    "provider": a.provider or "ollama", "effort": a.effort or "medium",
-                   "no_summary": a.no_summary},
+                   "no_summary": a.no_summary,
+                   "threshold": (a.threshold if a.threshold is not None else DECISION_THRESHOLD) if decisions else None},
                   open(meta_path, "w"), indent=2)
     meta = json.load(open(meta_path))
     meta["provider"] = provider(meta)
@@ -588,6 +863,13 @@ def main():
         sys.exit(f"run {run_id} asks with the summary, not with --no-summary")
     if meta["provider"] == "anthropic":
         summaries_eval.anthropic_key()
+    if meta["provider"] == "openrouter":
+        openrouter_key()
+    if meta["provider"] == "radius":
+        radius_key()
+    if meta["provider"] in DECISION_PROVIDERS and a.threshold is not None and a.threshold != meta["threshold"]:
+        meta["threshold"] = a.threshold  # re-score at a new threshold, no calls
+        json.dump(meta, open(meta_path, "w"), indent=2)
     prompts = load_category_prompts(snapshot)
     videos = load_videos()
     labels = load_labels(prompts["categories"], videos)

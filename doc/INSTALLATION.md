@@ -105,6 +105,7 @@ Environment variables read by Yarrtube are listed below. Every variable except `
 | `YARRTUBE_ANTHROPIC_API_KEY`          | —                     | Anthropic API key. When set, **Settings → AI** offers Anthropic as the provider for summaries and categorization, billed to this key; see [doc/AI.md](AI.md). Never stored, returned or logged |
 | `YARRTUBE_OPENAI_API_URL`             | —                     | Base URL (including `/v1`) of any OpenAI-compatible server, e.g. `https://openrouter.ai/api/v1`. When set, **Settings → AI** offers it as a provider; see [doc/AI.md](AI.md). A trailing slash is ignored |
 | `YARRTUBE_OPENAI_API_KEY`             | —                     | Optional API key for the OpenAI-compatible server, sent as a bearer token. Without it no `Authorization` header is sent. Never stored, returned or logged |
+| `YARRTUBE_OPENROUTER_API_KEY`        | —                     | OpenRouter API key. When set, **Settings → AI → Categorization** offers OpenRouter decision models as the categorization engine, billed to this key; see [doc/AI.md](AI.md). Never stored, returned or logged |
 
 How often each channel and playlist is checked for new videos is not an
 environment variable: it is set per source in the web UI ("Check for new

@@ -18,12 +18,12 @@ pub mod videos;
 use crate::domain::services::{
     CategoryCreator, CategoryDeleter, CategoryUpdater, CategoryViewSearcher, ChannelCreator,
     ChannelDeleter, ChannelPreviewer, ChannelUpdater, ChannelVideoReconciler, ChannelViewSearcher,
-    DirectorySearcher, HomeMetricsReader, HomeVisitRecorder, LlmServerSearcher, PlaylistCreator,
-    PlaylistDeleter, PlaylistPreviewer, PlaylistUpdater, PlaylistVideoReconciler,
-    PlaylistViewSearcher, PlexStatusSearcher, PlexSyncRequester, PreferencesSearcher,
-    PreferencesUpdater, ShowMover, SubtitleReader, TaskRunNowRequester, TaskViewSearcher,
-    VideoCategoryChoiceSearcher, VideoCategoryEditor, VideoDiscarder, VideoFavoriter,
-    VideoPlayRecorder, VideoRetrier, VideoSearcher, VideoWatchStateUpdater,
+    DecisionModelSearcher, DirectorySearcher, HomeMetricsReader, HomeVisitRecorder,
+    LlmServerSearcher, PlaylistCreator, PlaylistDeleter, PlaylistPreviewer, PlaylistUpdater,
+    PlaylistVideoReconciler, PlaylistViewSearcher, PlexStatusSearcher, PlexSyncRequester,
+    PreferencesSearcher, PreferencesUpdater, ShowMover, SubtitleReader, TaskRunNowRequester,
+    TaskViewSearcher, VideoCategoryChoiceSearcher, VideoCategoryEditor, VideoDiscarder,
+    VideoFavoriter, VideoPlayRecorder, VideoRetrier, VideoSearcher, VideoWatchStateUpdater,
 };
 use crate::infrastructure::shared::app_version::AppVersion;
 use axum::Router;
@@ -72,6 +72,7 @@ pub struct ApiServices {
     pub preferences_searcher: PreferencesSearcher,
     pub preferences_updater: PreferencesUpdater,
     pub llm_server_searcher: LlmServerSearcher,
+    pub decision_model_searcher: DecisionModelSearcher,
     pub video_category_choice_searcher: VideoCategoryChoiceSearcher,
     pub video_category_editor: VideoCategoryEditor,
     pub video_retrier: VideoRetrier,
@@ -159,6 +160,7 @@ pub fn api_router(api_services: ApiServices) -> Router {
         .route("/llm/ollama", get(llm::get_ollama))
         .route("/llm/anthropic", get(llm::get_anthropic))
         .route("/llm/openai", get(llm::get_openai))
+        .route("/llm/openrouter", get(llm::get_openrouter))
         .route(
             "/preferences",
             get(preferences::get_preferences).patch(preferences::update_preferences),

@@ -1,3 +1,4 @@
+use crate::domain::decision_engine::{DecisionModel, DecisionServer};
 use crate::domain::llm_server::{LlmModel, LlmServer};
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +106,40 @@ impl From<LlmModel> for AnthropicModelResponse {
             display_name: model.display_name.unwrap_or_else(|| model.name.clone()),
             name: model.name,
             context_window: model.context_window.unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct OpenRouterResponse {
+    pub models: Vec<OpenRouterModelResponse>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct OpenRouterModelResponse {
+    pub name: String,
+    pub display_name: String,
+    pub context_window: u32,
+}
+
+impl From<DecisionServer> for OpenRouterResponse {
+    fn from(server: DecisionServer) -> Self {
+        Self {
+            models: server
+                .models
+                .into_iter()
+                .map(OpenRouterModelResponse::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<DecisionModel> for OpenRouterModelResponse {
+    fn from(model: DecisionModel) -> Self {
+        Self {
+            name: model.name,
+            display_name: model.display_name,
+            context_window: model.context_window.unwrap_or(0),
         }
     }
 }

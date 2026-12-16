@@ -3,6 +3,7 @@ use crate::application::tasks::log_capture::{captured_info_lines, captured_log_l
 use crate::domain::category::{Category, CategoryColor, CategoryName, CategoryPrompt};
 use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
 use crate::domain::channel_video::ChannelVideo;
+use crate::domain::decision_engine::{DecisionAnswer, DecisionModel, DecisionReply};
 use crate::domain::event::{DomainEvent, ScheduledEvent};
 use crate::domain::llm_server::{
     Effort, LlmChat, LlmConnection, LlmModel, LlmReply, LlmServer, MIN_CHAT_TIMEOUT, OllamaUrl,
@@ -10,9 +11,9 @@ use crate::domain::llm_server::{
 use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::SummaryModel;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationModel, CategorizationPrompt,
-    CategorizationSettings, ContextLength, OpenAiSettings, Preferences, SummarySettings,
-    Temperature,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel, CategorizationPrompt,
+    CategorizationSettings, ContextLength, OpenAiSettings, OpenRouterSettings, Preferences,
+    SummarySettings, Temperature,
 };
 use crate::domain::services::{CategorizationResetter, VideoCategoryAssigner, VideoOwnerFinder};
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -23,10 +24,14 @@ use crate::domain::video::{
     YoutubeVideoId,
 };
 use crate::domain::video_category::{
-    Verdict, VerdictAuthor, VideoCategories, VideoCategoriesChanged, VideoCategoryVerdict,
+    CategorizationSubject, Verdict, VerdictAuthor, VideoCategories, VideoCategoriesChanged,
+    VideoCategoryVerdict,
 };
 use crate::domain::video_metadata::VideoMetadata;
 use crate::domain::video_summary::{SummaryText, VideoSummary};
+use crate::infrastructure::repositories::decision_repository::{
+    FakeDecisionRepository, rejected_error, unavailable_error,
+};
 use crate::infrastructure::repositories::llm_server_repository::{
     FakeLlmServerRepository, unreachable_error,
 };
@@ -1262,6 +1267,7 @@ fn it_should_not_keep_a_verdict_for_a_video_removed_while_it_was_stored() {
             Arc::new(FixedClock(later())),
             Arc::new(SqliteVideoRepository::new(db.database())),
             categorization_resetter(&db),
+            Arc::new(FakeDecisionRepository::new(vec![])),
         )),
     );
 
@@ -2895,6 +2901,715 @@ fn it_should_wait_when_the_anthropic_categorization_model_isnt_listed() {
     assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
 }
 
+#[test]
+fn it_should_categorize_with_the_decision_model() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let (sicilian, tech, food) = (
+        prompted_category("Sicilian"),
+        prompted_category("Tech"),
+        prompted_category("Food"),
+    );
+    seed(&db, &video, &[&sicilian, &tech, &food]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![decision_reply(&[
+                ("food", Some(0.55)),
+                ("sicilian", Some(0.54)),
+                ("tech", Some(0.9945)),
+            ])],
+        ),
+    );
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    let requests = decision.requests();
+    let [request] = requests.as_slice() else {
+        panic!("expected one decision request")
+    };
+    assert_eq!(request.model, "nace-ai/drex-max-v2");
+    assert_eq!(request.state.title, "Crushing the Sicilian");
+    assert_eq!(request.state.channel, "Some Channel");
+    assert_eq!(request.state.minutes, 30);
+    assert_eq!(
+        request.state.subject,
+        CategorizationSubject::Summary(SummaryText::new(SUMMARY))
+    );
+    assert_eq!(
+        request
+            .questions
+            .iter()
+            .map(|question| question.key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["food", "sicilian", "tech"]
+    );
+    assert_eq!(decision.find_calls(), 1);
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        by_category([
+            decision_verdict(&video, &food, Verdict::Yes, 0.55),
+            decision_verdict(&video, &sicilian, Verdict::No, 0.54),
+            decision_verdict(&video, &tech, Verdict::Yes, 0.9945),
+        ])
+    );
+}
+
+#[test]
+fn it_should_categorize_a_video_without_subtitles_with_the_decision_model() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = uncaptioned_video();
+    let sicilian = prompted_category("Sicilian");
+    seed_metadata(&db, &video);
+    seed_without_summary(&db, &video, &[&sicilian]);
+    let preferences = Preferences {
+        categorization: CategorizationSettings {
+            without_summary: true,
+            ..decisions_preferences(None).categorization
+        },
+        ..decisions_preferences(Some("nace-ai/drex-max-v2"))
+    };
+    SqlitePreferencesRepository::new(db.database())
+        .save(&preferences)
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    let requests = decision.requests();
+    let [request] = requests.as_slice() else {
+        panic!("expected one decision request")
+    };
+    assert_eq!(
+        request.state.subject.state_text(),
+        "Description: Three online games in the Najdorf Sicilian.\n\
+         Genre: Sports\n\
+         YouTube tags: chess, sicilian\n\
+         No summary: this video has no subtitles, so there is no summary. Answer \"belongs\" false when these details aren't enough to tell."
+    );
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![decision_verdict(&video, &sicilian, Verdict::Yes, 0.9)]
+    );
+    assert_eq!(llm.chats(), vec![]);
+}
+
+#[test]
+fn it_should_wait_when_no_decision_model_is_saved() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, None);
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(FakeDecisionRepository::new(vec![decision_model(
+        "nace-ai/drex-max-v2",
+    )]));
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "no decision model is saved".to_string(),
+        })
+    );
+    assert_eq!(decision.find_calls(), 0);
+    assert!(decision.requests().is_empty());
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
+fn it_should_settle_a_categorized_video_without_a_decision_model() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let tech = prompted_category("Tech");
+    seed(&db, &video, &[&tech]);
+    save_decisions_preferences(&db, None);
+    verdict_repository
+        .save(&decision_verdict(&video, &tech, Verdict::Yes, 0.9))
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(FakeDecisionRepository::new(vec![]));
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(decision.find_calls(), 0);
+    assert!(decision.requests().is_empty());
+}
+
+#[test]
+fn it_should_build_one_question_per_category_from_the_rules_and_prompt() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let prompt = "Online chess games.\nBelongs: A real chess game played online.\nDoes not belong: Only a chess puzzle or news.";
+    let category = category_with_prompt("Sicilian", prompt);
+    seed(&db, &video, &[&category]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert_eq!(question.key, "sicilian");
+    assert!(
+        question
+            .instructions
+            .starts_with("Does this YouTube video belong in the category \"Sicilian\"?")
+    );
+    assert!(question.instructions.contains("Online chess games."));
+    assert!(question.instructions.contains("Rules:"));
+    assert!(
+        question
+            .instructions
+            .contains("- Use only the details given. The video may be in any language.")
+    );
+    assert!(
+        !question
+            .instructions
+            .contains("You decide which categories")
+    );
+    assert_eq!(
+        question.criteria,
+        Some(crate::domain::decision_engine::DecisionCriteria {
+            belongs: "A real chess game played online.".to_string(),
+            does_not_belong: "Only a chess puzzle or news.".to_string(),
+        })
+    );
+}
+
+#[test]
+fn it_should_put_the_whole_prompt_in_instructions_without_belongs_lines() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let category = prompted_category("Sicilian");
+    seed(&db, &video, &[&category]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert!(
+        question
+            .instructions
+            .contains("The video is about Sicilian.")
+    );
+    assert_eq!(question.criteria, None);
+}
+
+#[test]
+fn it_should_use_the_saved_prompt_whole_when_it_has_no_rules_heading() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let category = prompted_category("Sicilian");
+    seed(&db, &video, &[&category]);
+    let preferences = decisions_preferences(Some("nace-ai/drex-max-v2"));
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            categorization: CategorizationSettings {
+                prompt: Some(CategorizationPrompt::new("Saved rubric without heading.").unwrap()),
+                ..preferences.categorization.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert!(
+        question
+            .instructions
+            .contains("Saved rubric without heading.")
+    );
+    assert!(!question.instructions.contains("Rules:"));
+    assert_eq!(question.criteria, None);
+}
+
+#[test]
+fn it_should_keep_the_whole_prompt_when_rules_is_only_mentioned_inline() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let category = prompted_category("Sicilian");
+    seed(&db, &video, &[&category]);
+    let preferences = decisions_preferences(Some("nace-ai/drex-max-v2"));
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            categorization: CategorizationSettings {
+                prompt: Some(
+                    CategorizationPrompt::new(
+                        "Keep it short; Rules: these are inline notes.\nBe brief.",
+                    )
+                    .unwrap(),
+                ),
+                ..preferences.categorization.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("sicilian", Some(0.9))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let question = &decision.requests()[0].questions[0];
+    assert!(
+        question
+            .instructions
+            .contains("Keep it short; Rules: these are inline notes.\nBe brief.")
+    );
+}
+
+#[test]
+fn it_should_suffix_colliding_question_keys() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    let (upper, lower, underscore) = (
+        prompted_category("AI-News"),
+        prompted_category("AI News"),
+        prompted_category("AI_News"),
+    );
+    seed(&db, &video, &[&upper, &lower, &underscore]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![decision_reply(&[
+                ("ai_news", Some(0.9)),
+                ("ai_news_2", Some(0.1)),
+                ("ai_news_3", Some(0.2)),
+            ])],
+        ),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    run(&task, &video).unwrap();
+
+    let requests = decision.requests();
+    let keys = requests[0]
+        .questions
+        .iter()
+        .map(|question| question.key.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec!["ai_news", "ai_news_2", "ai_news_3"]);
+}
+
+#[test]
+fn it_should_ask_a_refused_question_alone_and_store_the_others() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    let (sicilian, tech) = (prompted_category("Sicilian"), prompted_category("Tech"));
+    seed(&db, &video, &[&sicilian, &tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![
+                decision_reply(&[("sicilian", Some(0.91)), ("tech", None)]),
+                decision_reply(&[("tech", None)]),
+            ],
+        ),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::minutes(10),
+            reason: "the model couldn't answer for Tech (its answer isn't usable)".to_string(),
+        })
+    );
+    let requests = decision.requests();
+    let keys = requests
+        .iter()
+        .map(|request| {
+            request
+                .questions
+                .iter()
+                .map(|question| question.key.as_str())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec![vec!["sicilian", "tech"], vec!["tech"]]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![decision_verdict(&video, &sicilian, Verdict::Yes, 0.91)]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Retrying,
+                attempts: RetryAttempts {
+                    failed: 1,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video
+        })
+    );
+}
+
+#[test]
+fn it_should_fall_back_per_category_when_the_decision_request_is_rejected() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video = summarized_video();
+    let (food, tech) = (prompted_category("Food"), prompted_category("Tech"));
+    seed(&db, &video, &[&food, &tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")]).with_replies(
+            vec![
+                Err(rejected_error()),
+                decision_reply(&[("food", Some(0.8))]),
+                decision_reply(&[("tech", Some(0.2))]),
+            ],
+        ),
+    );
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    let requests = decision.requests();
+    let keys = requests
+        .iter()
+        .map(|request| {
+            request
+                .questions
+                .iter()
+                .map(|question| question.key.as_str())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(keys, vec![vec!["food", "tech"], vec!["food"], vec!["tech"]]);
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        by_category([
+            decision_verdict(&video, &food, Verdict::Yes, 0.8),
+            decision_verdict(&video, &tech, Verdict::No, 0.2),
+        ])
+    );
+}
+
+#[test]
+fn it_should_count_a_rejected_single_decision_request_as_a_failed_attempt() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    let tech = prompted_category("Tech");
+    seed(&db, &video, &[&tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![Err(rejected_error())]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision.clone());
+
+    let result = run(&task, &video);
+
+    assert!(matches!(
+        result,
+        Ok(TaskOutcome::RunAgainAt { run_at, .. }) if run_at == later() + chrono::Duration::minutes(10)
+    ));
+    assert!(matches!(decision.requests().as_slice(), [_]));
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Retrying,
+                attempts: RetryAttempts {
+                    failed: 1,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video
+        })
+    );
+}
+
+#[test]
+fn it_should_give_up_on_the_eleventh_failed_decision_categorization() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        categorization: StepState {
+            status: StepStatus::Retrying,
+            attempts: RetryAttempts {
+                failed: 10,
+                last_failed_at: Some(fixed_timestamp()),
+            },
+        },
+        ..summarized_video()
+    };
+    let tech = prompted_category("Tech");
+    seed(&db, &video, &[&tech]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![Err(rejected_error())]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision);
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![decision_failed_verdict(&video, &tech)]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Failed,
+                attempts: RetryAttempts {
+                    failed: 11,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video.clone()
+        })
+    );
+    assert_eq!(
+        SqliteVideoCategoriesRepository::new(db.database())
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![VideoCategories::none(video.id.clone())]
+    );
+}
+
+#[test]
+fn it_should_wait_when_openrouter_is_unavailable_for_categorization() {
+    for decide_unavailable in [false, true] {
+        let db = TestDatabase::new();
+        let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+        let video_repository = SqliteVideoRepository::new(db.database());
+        let video = summarized_video();
+        seed(&db, &video, &[&prompted_category("Tech")]);
+        save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+        let llm = llm_replying(vec![]);
+        let decision = Arc::new(match decide_unavailable {
+            false => FakeDecisionRepository::unreachable(),
+            true => FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+                .with_replies(vec![Err(unavailable_error())]),
+        });
+        let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+        let result = run(&task, &video);
+
+        assert_eq!(
+            result,
+            Ok(TaskOutcome::RunAgainAt {
+                run_at: later() + chrono::Duration::hours(6),
+                reason: match decide_unavailable {
+                    false => "the decision engine is unavailable: connection refused".to_string(),
+                    true => "the decision engine is unavailable: OpenRouter rejected the key"
+                        .to_string(),
+                },
+            })
+        );
+        assert_eq!(decision.find_calls(), 1);
+        assert_eq!(decision.requests().is_empty(), !decide_unavailable);
+        assert_eq!(llm.chats(), vec![]);
+        assert_eq!(
+            verdict_repository
+                .find_many(std::slice::from_ref(&video.id))
+                .unwrap(),
+            vec![]
+        );
+        assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+    }
+}
+
+#[test]
+fn it_should_wait_when_the_decision_model_isnt_listed() {
+    let db = TestDatabase::new();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(FakeDecisionRepository::new(vec![decision_model(
+        "other/model",
+    )]));
+    let task = decision_categorize_video_task(&db, llm.clone(), decision.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "nace-ai/drex-max-v2 isn't listed by OpenRouter".to_string(),
+        })
+    );
+    assert_eq!(decision.find_calls(), 1);
+    assert!(decision.requests().is_empty());
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
+fn it_should_count_a_decision_server_fault_as_a_failed_attempt() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![Err(anyhow::anyhow!("503 service unavailable"))]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision);
+
+    let result = run(&task, &video);
+
+    assert!(matches!(
+        result,
+        Ok(TaskOutcome::RunAgainAt { run_at, .. }) if run_at == later() + chrono::Duration::minutes(10)
+    ));
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState {
+                status: StepStatus::Retrying,
+                attempts: RetryAttempts {
+                    failed: 1,
+                    last_failed_at: Some(later()),
+                },
+            },
+            updated_at: later(),
+            ..video
+        })
+    );
+}
+
+#[test]
+fn it_should_log_the_decision_verdict_with_its_probability() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    save_decisions_preferences(&db, Some("nace-ai/drex-max-v2"));
+    let llm = llm_replying(vec![]);
+    let decision = Arc::new(
+        FakeDecisionRepository::new(vec![decision_model("nace-ai/drex-max-v2")])
+            .with_replies(vec![decision_reply(&[("tech", Some(0.97))])]),
+    );
+    let task = decision_categorize_video_task(&db, llm, decision);
+
+    let lines = captured_info_lines(|| {
+        run(&task, &video).unwrap();
+    });
+
+    let line = |needle: &str| {
+        lines
+            .iter()
+            .find(|line| line.contains(needle))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let call = line("asked the decision model");
+    let verdict = line("category=Tech");
+    assert!(call.starts_with("INFO asked the decision model"));
+    assert!(call.contains(&format!("video_id={}", video.id)));
+    assert!(call.contains("input_tokens=120"));
+    assert!(call.contains("output_tokens=30"));
+    assert!(call.contains("duration_seconds="));
+    assert!(verdict.starts_with("INFO video categorized"));
+    assert!(verdict.contains(&format!("video_id={}", video.id)));
+    assert!(verdict.contains("verdict=YES"));
+    assert!(verdict.contains("probability=0.97"));
+}
+
 /// The run's summary lines among captured lines.
 #[test]
 fn it_should_categorize_with_the_openai_model_effort_and_schema() {
@@ -2963,6 +3678,129 @@ fn summary_lines(lines: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The task over `db`, asking `decision` (and chat `llm`, which should not be called).
+fn decision_categorize_video_task(
+    db: &TestDatabase,
+    llm: Arc<FakeLlmServerRepository>,
+    decision: Arc<FakeDecisionRepository>,
+) -> CategorizeVideoTask {
+    CategorizeVideoTask::new(
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(VideoCategorizer::new(
+            Arc::new(SqlitePreferencesRepository::new(db.database())),
+            Arc::new(VideoOwnerFinder::new(
+                Arc::new(SqliteChannelVideoRepository::new(db.database())),
+                Arc::new(SqlitePlaylistVideoRepository::new(db.database())),
+                Arc::new(SqliteChannelRepository::new(db.database())),
+                Arc::new(SqlitePlaylistRepository::new(db.database())),
+                "/videos",
+            )),
+            Arc::new(SqliteCategoryRepository::new(db.database())),
+            Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+            Arc::new(SqliteVideoSummaryRepository::new(db.database())),
+            Arc::new(SqliteVideoMetadataRepository::new(db.database())),
+            llm,
+            VideoCategoryAssigner::new(
+                Arc::new(SqliteVideoRepository::new(db.database())),
+                Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+                Arc::new(SqliteVideoCategoriesRepository::new(db.database())),
+                Arc::new(SqliteCategoryRepository::new(db.database())),
+                Arc::new(SqliteChannelVideoRepository::new(db.database())),
+                Arc::new(SqlitePlaylistVideoRepository::new(db.database())),
+                Arc::new(SqliteEventPublisher::new(
+                    db.database(),
+                    Arc::new(FixedClock(fixed_timestamp())),
+                )),
+                Arc::new(CategoryLock::default()),
+            ),
+            Arc::new(FixedClock(later())),
+            Arc::new(SqliteVideoRepository::new(db.database())),
+            categorization_resetter(db),
+            decision,
+        )),
+    )
+}
+
+fn decision_model(name: &str) -> DecisionModel {
+    DecisionModel {
+        name: name.to_string(),
+        display_name: "Drex Max v2".to_string(),
+        context_window: Some(128_000),
+    }
+}
+
+fn decision_reply(entries: &[(&str, Option<f64>)]) -> anyhow::Result<DecisionReply> {
+    Ok(DecisionReply {
+        answers: entries
+            .iter()
+            .map(|(key, probability)| DecisionAnswer {
+                key: (*key).to_string(),
+                probability: *probability,
+            })
+            .collect(),
+        input_tokens: 120,
+        output_tokens: 30,
+        cost_usd: Some(0.001),
+    })
+}
+
+fn decisions_preferences(model: Option<&str>) -> Preferences {
+    Preferences {
+        categorization_engine: CategorizationEngine::Decisions,
+        openrouter: OpenRouterSettings {
+            categorization_model: model.map(|model| CategorizationModel::new(model).unwrap()),
+            ..OpenRouterSettings::default()
+        },
+        ..categorization_on()
+    }
+}
+
+fn save_decisions_preferences(db: &TestDatabase, model: Option<&str>) {
+    SqlitePreferencesRepository::new(db.database())
+        .save(&decisions_preferences(model))
+        .unwrap();
+}
+
+fn category_with_prompt(name: &str, prompt: &str) -> Category {
+    Category::create(
+        CategoryName::new(name).unwrap(),
+        CategoryColor::new(CategoryColor::PALETTE[0]).unwrap(),
+        fixed_timestamp(),
+    )
+    .with_ai_prompt(Some(CategoryPrompt::new(prompt).unwrap().unwrap()))
+}
+
+fn decision_verdict(
+    video: &Video,
+    category: &Category,
+    verdict: Verdict,
+    probability: f64,
+) -> VideoCategoryVerdict {
+    VideoCategoryVerdict {
+        video_id: video.id.clone(),
+        category_id: category.id.clone(),
+        verdict,
+        decided_by: VerdictAuthor::Ai,
+        model: Some("nace-ai/drex-max-v2".to_string()),
+        reason: None,
+        probability: Some(probability),
+        decided_at: later(),
+    }
+}
+
+fn decision_failed_verdict(video: &Video, category: &Category) -> VideoCategoryVerdict {
+    VideoCategoryVerdict {
+        video_id: video.id.clone(),
+        category_id: category.id.clone(),
+        verdict: Verdict::Failed,
+        decided_by: VerdictAuthor::Ai,
+        model: Some("nace-ai/drex-max-v2".to_string()),
+        reason: None,
+        probability: None,
+        decided_at: later(),
+    }
+}
+
 /// The task over `db`, asking `llm`.
 fn categorize_video_task(
     db: &TestDatabase,
@@ -3000,6 +3838,7 @@ fn categorize_video_task(
             Arc::new(FixedClock(later())),
             Arc::new(SqliteVideoRepository::new(db.database())),
             categorization_resetter(db),
+            Arc::new(FakeDecisionRepository::new(vec![])),
         )),
     )
 }
@@ -3272,6 +4111,7 @@ fn ai_verdict(
         verdict,
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
+        probability: None,
         reason: Some(reason.to_string()),
         decided_at: later(),
     }

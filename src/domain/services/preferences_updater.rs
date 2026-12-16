@@ -1,10 +1,10 @@
 use crate::domain::preferences::{
-    Preferences, PreferencesChange, ProviderAvailability, ResolvedPreferences,
-    UpdatePreferencesError,
+    CategorizationEngine, Preferences, PreferencesChange, ProviderAvailability,
+    ResolvedPreferences, UpdatePreferencesError,
 };
 use crate::domain::services::{
     CategorizationResetter, CategorizationResetterApi, PlexLabelSyncer, PlexLabelSyncerApi,
-    TagBackfiller, TagBackfillerApi,
+    TagBackfiller, TagBackfillerApi, VideoCategoryAssigner, VideoCategoryAssignerApi,
 };
 use crate::infrastructure::repositories::sqlite_category_repository::CategoryRepository;
 use crate::infrastructure::repositories::sqlite_preferences_repository::PreferencesRepository;
@@ -20,6 +20,7 @@ pub struct PreferencesUpdater {
     repository: Arc<dyn PreferencesRepository>,
     video_repository: Arc<dyn VideoRepository>,
     categorization_resetter: CategorizationResetter,
+    video_category_assigner: VideoCategoryAssigner,
     clock: Arc<dyn Clock>,
     video_category_verdict_repository: Arc<dyn VideoCategoryVerdictRepository>,
     category_lock: Arc<CategoryLock>,
@@ -39,6 +40,7 @@ impl PreferencesUpdater {
         category_lock: Arc<CategoryLock>,
         category_repository: Arc<dyn CategoryRepository>,
         categorization_resetter: CategorizationResetter,
+        video_category_assigner: VideoCategoryAssigner,
         available: ProviderAvailability,
         plex_label_syncer: Option<PlexLabelSyncer>,
         tag_backfiller: TagBackfiller,
@@ -46,6 +48,7 @@ impl PreferencesUpdater {
         Self {
             repository,
             categorization_resetter,
+            video_category_assigner,
             video_repository,
             clock,
             video_category_verdict_repository,
@@ -79,6 +82,11 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
         change: PreferencesChange,
     ) -> Result<ResolvedPreferences, UpdatePreferencesError> {
         let stored = self.stored()?;
+        // Also re-score when the request names either field so a retry after a
+        // failed re-score repairs the verdicts even though the stored values
+        // already changed on the first attempt.
+        let decides_rescore = change.categorization_engine.is_some()
+            || change.openrouter_categorization_threshold.is_some();
         let updated = stored
             .clone()
             .apply(change, self.available)
@@ -91,8 +99,18 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
                 .reset_failed_summaries(self.clock.now())
                 .map_err(UpdatePreferencesError::Repository)?;
         }
+        let rescore = updated.categorization_engine == CategorizationEngine::Decisions
+            && (decides_rescore
+                || stored.openrouter.categorization_threshold
+                    != updated.openrouter.categorization_threshold
+                || stored.categorization_engine != updated.categorization_engine);
         if stored.changes_categorization(&updated) {
             self.reset_failed_categorizations()?;
+        }
+        if rescore {
+            self.video_category_assigner
+                .rescore_decision_verdicts(updated.openrouter.categorization_threshold)
+                .map_err(UpdatePreferencesError::Repository)?;
         }
         if stored.changes_tagging(&updated) {
             self.video_repository

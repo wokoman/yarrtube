@@ -2,22 +2,32 @@ use super::*;
 use crate::application::http::test_support;
 use crate::application::http::test_support::categorization_resetter;
 use crate::domain::category::{Category, CategoryColor, CategoryId, CategoryName, CategoryPrompt};
+use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
+use crate::domain::channel_video::ChannelVideo;
 use crate::domain::llm_server::{Effort, OllamaUrl};
+use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationSettings, OpenAiSettings, PlaylistOrder,
-    PlaylistWatched, PlexPlaylistSettings, Preferences, ProviderAvailability, ResolvedPreferences,
-    SummarySettings, TaggingModel, TaggingSettings,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationModel,
+    CategorizationSettings, OpenAiSettings, OpenRouterSettings, PlaylistOrder, PlaylistWatched,
+    PlexPlaylistSettings, Preferences, ProviderAvailability, ResolvedPreferences, SummarySettings,
+    TaggingModel, TaggingSettings, Threshold,
 };
 use crate::domain::services::{PlexEpisodeFinder, PlexLabelSyncer, VideoOwnerFinder};
+use crate::domain::shared::{Quality, ReconcileInterval};
 use crate::domain::task::{ScheduledTask, Task, TaskStatus};
 use crate::domain::video::{StepState, Video, VideoId, YoutubeVideoId};
-use crate::domain::video_category::{Verdict, VerdictAuthor, VideoCategoryVerdict};
+use crate::domain::video_category::{
+    Verdict, VerdictAuthor, VideoCategories, VideoCategoryVerdict,
+};
 use crate::infrastructure::repositories::plex_library_repository::FakePlexLibraryRepository;
 use crate::infrastructure::repositories::sqlite_category_playlist_repository::SqliteCategoryPlaylistRepository;
 use crate::infrastructure::repositories::sqlite_category_repository::{
     CategoryRepository, SqliteCategoryRepository,
 };
-use crate::infrastructure::repositories::sqlite_channel_repository::SqliteChannelRepository;
+use crate::infrastructure::repositories::sqlite_channel_repository::{
+    ChannelRepository, SqliteChannelRepository,
+};
+use crate::infrastructure::repositories::sqlite_channel_video_repository::ChannelVideoRepository;
 use crate::infrastructure::repositories::sqlite_channel_video_repository::SqliteChannelVideoRepository;
 use crate::infrastructure::repositories::sqlite_episode_labels_repository::SqliteEpisodeLabelsRepository;
 use crate::infrastructure::repositories::sqlite_playlist_repository::SqlitePlaylistRepository;
@@ -29,7 +39,9 @@ use crate::infrastructure::repositories::sqlite_preferences_repository::{
 use crate::infrastructure::repositories::sqlite_task_repository::{
     SqliteTaskRepository, TaskRepository,
 };
-use crate::infrastructure::repositories::sqlite_video_categories_repository::SqliteVideoCategoriesRepository;
+use crate::infrastructure::repositories::sqlite_video_categories_repository::{
+    SqliteVideoCategoriesRepository, VideoCategoriesRepository,
+};
 use crate::infrastructure::repositories::sqlite_video_category_verdict_repository::{
     SqliteVideoCategoryVerdictRepository, VideoCategoryVerdictRepository,
 };
@@ -379,6 +391,7 @@ async fn it_should_reset_failed_verdicts_when_the_categorization_model_changes()
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             ProviderAvailability::default(),
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -450,6 +463,7 @@ async fn it_should_reset_failed_verdicts_when_the_categorization_generation_sett
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             ProviderAvailability::default(),
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -531,6 +545,7 @@ async fn it_should_keep_failed_verdicts_when_the_same_settings_are_saved() {
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             ProviderAvailability::default(),
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -575,6 +590,7 @@ async fn it_should_keep_failed_verdicts_when_categorization_without_summary_chan
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -609,6 +625,7 @@ async fn it_should_keep_failed_verdicts_when_the_shipped_categorization_prompt_i
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1432,7 +1449,7 @@ async fn it_should_read_the_anthropic_defaults_and_availability() {
         Arc::new(SqliteCategoryRepository::new(db.database())),
         ProviderAvailability {
             anthropic: true,
-            openai: false,
+            ..ProviderAvailability::default()
         },
     );
 
@@ -1501,9 +1518,10 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability {
             anthropic: true,
-            openai: false,
+            ..ProviderAvailability::default()
         },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1560,6 +1578,7 @@ async fn it_should_accept_ai_on_openai_when_disabled_features_have_no_model() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability {
             openai: true,
             ..ProviderAvailability::default()
@@ -1624,6 +1643,7 @@ async fn it_should_accept_ai_on_openai_when_categorization_cannot_run_without_su
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability {
             openai: true,
             ..ProviderAvailability::default()
@@ -1688,6 +1708,7 @@ async fn it_should_reject_ai_on_openai_without_a_model_for_an_enabled_feature() 
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability {
             openai: true,
             ..ProviderAvailability::default()
@@ -1756,6 +1777,7 @@ async fn it_should_save_the_openai_provider_and_settings() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability {
             openai: true,
             ..ProviderAvailability::default()
@@ -1877,9 +1899,10 @@ async fn it_should_enable_ai_on_anthropic_without_an_ollama_url() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability {
             anthropic: true,
-            openai: false,
+            ..ProviderAvailability::default()
         },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -1981,9 +2004,10 @@ async fn it_should_reset_failed_summaries_when_the_provider_changes() {
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             ProviderAvailability {
                 anthropic: true,
-                openai: false,
+                ..ProviderAvailability::default()
             },
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2079,9 +2103,10 @@ async fn it_should_reset_failed_verdicts_when_the_anthropic_categorization_effor
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
+            test_support::video_category_assigner(db.database()),
             ProviderAvailability {
                 anthropic: true,
-                openai: false,
+                ..ProviderAvailability::default()
             },
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2137,6 +2162,7 @@ async fn it_should_reset_failed_verdicts_when_the_openai_categorization_effort_c
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2161,6 +2187,63 @@ async fn it_should_reset_failed_verdicts_when_the_openai_categorization_effort_c
             ..video
         })
     );
+}
+
+#[tokio::test]
+async fn it_should_enable_ai_with_decisions_without_an_ollama_url_when_chat_is_off() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        summaries_enabled: Some(false),
+        tagging_enabled: Some(false),
+        categorization_enabled: Some(true),
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            ai_enabled: true,
+            ollama_url: None,
+            categorization_engine: "decisions".to_string(),
+            openrouter_available: true,
+            openrouter_categorization_model: Some("nace-ai/drex-max-v2".to_string()),
+            tagging_enabled: false,
+            categorization_enabled: true,
+            ..all_on_response()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_enabling_ai_with_decisions_without_an_ollama_url_if_chat_is_needed() {
+    for (summaries_enabled, tagging_enabled) in [(true, false), (false, true)] {
+        let db = TestDatabase::new();
+        let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+        let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+        let request = UpdatePreferencesRequest {
+            ai_enabled: Some(true),
+            summaries_enabled: Some(summaries_enabled),
+            tagging_enabled: Some(tagging_enabled),
+            categorization_enabled: Some(true),
+            categorization_engine: Some("decisions".to_string()),
+            openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+            ..UpdatePreferencesRequest::default()
+        };
+
+        let response = update(preferences_updater, request).await;
+
+        assert_eq!(
+            response,
+            Err(ApiError::bad_request("Ollama URL must be set to enable AI"))
+        );
+    }
 }
 
 #[tokio::test]
@@ -2280,6 +2363,7 @@ async fn it_should_request_a_label_sync_now_when_a_playlist_preference_changes()
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         Some(label_syncer(&db, task_repository.clone())),
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2319,6 +2403,7 @@ async fn it_should_not_request_a_label_sync_when_a_playlist_preference_is_saved_
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         Some(label_syncer(&db, task_repository.clone())),
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2354,6 +2439,7 @@ async fn it_should_save_a_playlist_preference_without_plex_configured() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2730,6 +2816,605 @@ async fn it_should_not_request_a_tag_backfill_if_tagging_was_available() {
     assert_eq!(task_repository.list_non_completed().unwrap(), vec![]);
 }
 
+#[tokio::test]
+async fn it_should_read_the_decision_defaults_and_availability() {
+    let db = TestDatabase::new();
+    let preferences_searcher = PreferencesSearcher::new(
+        Arc::new(SqlitePreferencesRepository::new(db.database())),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        ProviderAvailability {
+            openrouter: true,
+            ..ProviderAvailability::default()
+        },
+    );
+
+    let response = get(preferences_searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            categorization_engine: "chat".to_string(),
+            openrouter_available: true,
+            openrouter_categorization_model: None,
+            openrouter_categorization_threshold: 0.55,
+            ..all_on_response()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_save_the_decisions_engine_and_settings() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+        openrouter_categorization_threshold: Some(0.62),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            categorization_engine: "decisions".to_string(),
+            openrouter_available: true,
+            openrouter_categorization_model: Some("nace-ai/drex-max-v2".to_string()),
+            openrouter_categorization_threshold: 0.62,
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap()
+                ),
+                categorization_threshold: Threshold::new(0.62).unwrap(),
+            },
+            ..Preferences::default()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_the_decisions_engine_without_a_key() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), false);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(Some("nace-ai/drex-max-v2".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Set YARRTUBE_OPENROUTER_API_KEY to use decision models"
+        ))
+    );
+    assert_eq!(repository.find().unwrap(), None);
+}
+
+#[tokio::test]
+async fn it_should_reject_the_decisions_engine_without_a_model() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        openrouter_categorization_model: Some(None),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request("Pick a decision model"))
+    );
+    assert_eq!(repository.find().unwrap(), None);
+}
+
+#[tokio::test]
+async fn it_should_reject_categorization_on_with_decisions_without_a_model() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            ..Preferences::default()
+        })
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        categorization_enabled: Some(true),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request("Pick a decision model"))
+    );
+    assert_eq!(
+        repository
+            .find()
+            .unwrap()
+            .map(|saved| saved.categorization.enabled),
+        Some(false)
+    );
+}
+
+#[tokio::test]
+async fn it_should_allow_clearing_the_decision_model_while_categorization_is_off() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                ..OpenRouterSettings::default()
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_model: Some(None),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response.map(|response| response.openrouter_categorization_model),
+        Ok(None)
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_an_unknown_engine() {
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("magic".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(any_preferences_updater(), request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Categorization engine must be \"chat\" or \"decisions\" (got \"magic\")"
+        ))
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_a_blank_decision_model() {
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_model: Some(Some("".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(any_preferences_updater(), request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Categorization model must be named (got \"\")"
+        ))
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_a_threshold_out_of_range() {
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(1.5),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(any_preferences_updater(), request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Threshold must be between 0 and 1 (got 1.5)"
+        ))
+    );
+}
+
+#[tokio::test]
+async fn it_should_ignore_a_sent_openrouter_available() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = openrouter_preferences_updater(&db, repository, false);
+    let request: UpdatePreferencesRequest =
+        serde_json::from_value(serde_json::json!({"openrouter_available": true})).unwrap();
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response.map(|response| response.openrouter_available),
+        Ok(false)
+    );
+}
+
+#[tokio::test]
+async fn it_should_reset_failed_verdicts_when_the_engine_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                ..OpenRouterSettings::default()
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    verdict_repository
+        .save(&verdict("tech", Verdict::Failed))
+        .unwrap();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_reset_failed_verdicts_when_the_decision_model_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                ..OpenRouterSettings::default()
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    verdict_repository
+        .save(&verdict("tech", Verdict::Failed))
+        .unwrap();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository.clone(), true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_model: Some(Some("other/model".to_string())),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository
+            .find(&video.id)
+            .unwrap()
+            .map(|video| video.categorization),
+        Some(StepState::pending())
+    );
+}
+
+#[tokio::test]
+async fn it_should_reset_failed_verdicts_when_the_decision_threshold_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    verdict_repository
+        .save(&verdict("tech", Verdict::Failed))
+        .unwrap();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.7),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![]
+    );
+    assert_eq!(
+        video_repository
+            .find(&video.id)
+            .unwrap()
+            .map(|video| video.categorization),
+        Some(StepState::pending())
+    );
+}
+
+#[tokio::test]
+async fn it_should_move_a_video_out_of_a_category_when_the_threshold_is_raised() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.55).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_categories_repository = SqliteVideoCategoriesRepository::new(db.database());
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    let category = seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::Yes, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    video_categories_repository
+        .save_many(&[VideoCategories::new(
+            verdict_video_id(),
+            vec![category.id.clone()],
+        )])
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.70),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::No,
+            ..stored
+        }]
+    );
+    assert_eq!(
+        video_categories_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![VideoCategories::none(verdict_video_id())]
+    );
+}
+
+#[tokio::test]
+async fn it_should_move_a_video_into_a_category_when_the_threshold_is_lowered() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.70).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_categories_repository = SqliteVideoCategoriesRepository::new(db.database());
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    let category = seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::No, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.55),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::Yes,
+            ..stored
+        }]
+    );
+    assert_eq!(
+        video_categories_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![VideoCategories::new(
+            verdict_video_id(),
+            vec![category.id.clone()],
+        )]
+    );
+}
+
+#[tokio::test]
+async fn it_should_rescore_decision_verdicts_when_the_engine_becomes_decisions() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.70).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_categories_repository = SqliteVideoCategoriesRepository::new(db.database());
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    let category = seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::Yes, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    video_categories_repository
+        .save_many(&[VideoCategories::new(
+            verdict_video_id(),
+            vec![category.id.clone()],
+        )])
+        .unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        categorization_engine: Some("decisions".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::No,
+            ..stored
+        }]
+    );
+    assert_eq!(
+        video_categories_repository
+            .find_many(&[verdict_video_id()])
+            .unwrap(),
+        vec![VideoCategories::none(verdict_video_id())]
+    );
+}
+
+#[tokio::test]
+async fn it_should_rescore_decision_verdicts_when_the_same_threshold_is_saved_again() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    repository
+        .save(&Preferences {
+            categorization_engine: CategorizationEngine::Decisions,
+            openrouter: OpenRouterSettings {
+                categorization_model: Some(
+                    CategorizationModel::new("nace-ai/drex-max-v2").unwrap(),
+                ),
+                categorization_threshold: Threshold::new(0.70).unwrap(),
+            },
+            ..Preferences::default()
+        })
+        .unwrap();
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let category_id = CategoryId::new("tech").unwrap();
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+    };
+    seed_decision_source(&db, &category_id, &video);
+    let stored = decision_verdict(&category_id, Verdict::Yes, 0.60);
+    verdict_repository.save(&stored).unwrap();
+    let preferences_updater = openrouter_preferences_updater(&db, repository, true);
+    let request = UpdatePreferencesRequest {
+        openrouter_categorization_threshold: Some(0.70),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        vec![VideoCategoryVerdict {
+            verdict: Verdict::No,
+            ..stored
+        }]
+    );
+}
+
 async fn get(preferences_searcher: PreferencesSearcher) -> Result<PreferencesResponse, ApiError> {
     get_preferences(State(preferences_searcher))
         .await
@@ -2758,6 +3443,7 @@ fn any_preferences_updater() -> PreferencesUpdater {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(database())),
         categorization_resetter(database()),
+        test_support::video_category_assigner(database()),
         ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(database(), fixed_timestamp()),
@@ -2776,6 +3462,7 @@ fn preferences_updater(
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
         ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
@@ -2867,6 +3554,7 @@ fn verdict(category: &str, verdict: Verdict) -> VideoCategoryVerdict {
         decided_by: VerdictAuthor::Ai,
         model: Some("qwen3:4b".to_string()),
         reason: None,
+        probability: None,
         decided_at: fixed_timestamp(),
     }
 }
@@ -2912,5 +3600,87 @@ fn all_on_response() -> PreferencesResponse {
             categorization_context_length: ContextLength::auto(0),
             available: ProviderAvailability::default(),
         })
+    }
+}
+
+/// `preferences_updater` with OpenRouter `openrouter_available`.
+fn openrouter_preferences_updater(
+    db: &TestDatabase,
+    repository: Arc<SqlitePreferencesRepository>,
+    openrouter_available: bool,
+) -> PreferencesUpdater {
+    PreferencesUpdater::new(
+        repository,
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        test_support::video_category_assigner(db.database()),
+        ProviderAvailability {
+            openrouter: openrouter_available,
+            ..ProviderAvailability::default()
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    )
+}
+
+/// A category `tech` and a channel holding `verdict_video_id()`.
+fn seed_decision_source(db: &TestDatabase, category_id: &CategoryId, video: &Video) -> Category {
+    let category = Category {
+        id: category_id.clone(),
+        name: CategoryName::new("Tech").unwrap(),
+        color: CategoryColor::new(CategoryColor::PALETTE[0]).unwrap(),
+        ai_prompt: None,
+        members: vec![],
+        created_at: fixed_timestamp(),
+    };
+    SqliteCategoryRepository::new(db.database())
+        .insert(&category)
+        .unwrap();
+    SqliteVideoRepository::new(db.database())
+        .insert(video)
+        .unwrap();
+    let channel = Channel::create(
+        ChannelHandle::new("@tech").unwrap(),
+        "Tech Channel",
+        "UCtech",
+        Quality::High,
+        VideoLimit::new(10).unwrap(),
+        ReconcileInterval::default_interval(),
+        PlaylistPath::new("channels/@tech").unwrap(),
+        None,
+        fixed_timestamp(),
+    );
+    SqliteChannelRepository::new(db.database())
+        .insert(&channel)
+        .unwrap();
+    SqliteChannelVideoRepository::new(db.database())
+        .save(&ChannelVideo::create(
+            ChannelHandle::new("@tech").unwrap(),
+            video.id.clone(),
+            0,
+            fixed_timestamp(),
+        ))
+        .unwrap();
+    category
+}
+
+fn decision_verdict(
+    category_id: &CategoryId,
+    verdict: Verdict,
+    probability: f64,
+) -> VideoCategoryVerdict {
+    VideoCategoryVerdict {
+        video_id: verdict_video_id(),
+        category_id: category_id.clone(),
+        verdict,
+        decided_by: VerdictAuthor::Ai,
+        model: Some("nace-ai/drex-max-v2".to_string()),
+        reason: None,
+        probability: Some(probability),
+        decided_at: fixed_timestamp(),
     }
 }

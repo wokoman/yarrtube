@@ -17,6 +17,7 @@ import type {
   AnthropicServer,
   OpenAiServer,
   OllamaServer,
+  OpenRouterServer,
   PlexStatus,
   PlexSyncKind,
   Preferences,
@@ -124,6 +125,11 @@ export function fetchAnthropic(): Promise<AnthropicServer> {
 /** Checks the OpenAI-compatible server with the daemon's URL and lists its models. */
 export function fetchOpenAi(): Promise<OpenAiServer> {
   return request('/llm/openai')
+}
+
+/** Lists OpenRouter's decision models with the daemon's key. */
+export function fetchOpenRouter(): Promise<OpenRouterServer> {
+  return request('/llm/openrouter')
 }
 
 /**

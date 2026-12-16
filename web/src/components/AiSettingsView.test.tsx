@@ -11,6 +11,8 @@ import {
   anAnthropicServer,
   anOllamaServer,
   anOpenAiServer,
+  anOpenRouterModel,
+  anOpenRouterServer,
   mockApi,
   renderWithProviders,
 } from '@/test/helpers'
@@ -1258,6 +1260,236 @@ it('offers OpenAI-compatible only when a URL is set', async () => {
     expect(within(guide).queryByRole('heading')).not.toBeInTheDocument()
     expect(guide).not.toHaveTextContent('## ')
   })
+  it('it hides the engine choice and decision settings while categorization is off', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ categorization_enabled: false }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const card = within(await screen.findByRole('group', { name: 'Categorization' }))
+    expect(card.queryByRole('radiogroup', { name: 'Categorization engine' })).not.toBeInTheDocument()
+    expect(card.queryByRole('combobox', { name: 'Categorization model' })).not.toBeInTheDocument()
+    expect(card.queryByRole('spinbutton', { name: 'Threshold' })).not.toBeInTheDocument()
+  })
+
+  it('it hides the decision engine option without an OpenRouter key', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({
+        categorization_engine: 'chat',
+        openrouter_available: false,
+        openrouter_categorization_model: null,
+      }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const engines = await screen.findByRole('radiogroup', { name: 'Categorization engine' })
+    expect(within(engines).getByRole('radio', { name: 'Chat model' })).toBeChecked()
+    expect(within(engines).queryByRole('radio', { name: 'Decision model' })).not.toBeInTheDocument()
+  })
+
+  it('it saves the decision engine and picked model and shows its settings', async () => {
+    const saved = onDecisions({
+      categorization_engine: 'chat',
+      openrouter_categorization_model: null,
+    })
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer({
+        models: [
+          anOpenRouterModel(),
+          anOpenRouterModel({
+            name: 'openai/gpt-6-luna-decisions',
+            display_name: 'GPT 6 Luna Decisions',
+          }),
+        ],
+      }),
+      'PATCH /api/preferences': {
+        ...saved,
+        categorization_engine: 'decisions',
+        openrouter_categorization_model: 'nace-ai/drex-max-v2',
+      },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'Decision model' }))
+    const model = await screen.findByRole('combobox', { name: 'Categorization model' })
+    await user.selectOptions(model, 'nace-ai/drex-max-v2')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([
+      {
+        categorization_engine: 'decisions',
+        openrouter_categorization_model: 'nace-ai/drex-max-v2',
+      },
+    ])
+    const card = within(screen.getByRole('group', { name: 'Categorization' }))
+    expect(card.getByText('Model')).toBeInTheDocument()
+    expect(card.getByRole('spinbutton', { name: 'Threshold' })).toBeInTheDocument()
+    expect(card.getByRole('button', { name: /^Prompt/ })).toBeInTheDocument()
+    expect(card.queryByRole('radiogroup', { name: 'Categorization effort' })).not.toBeInTheDocument()
+    expect(
+      card.queryByRole('button', { name: 'Advanced categorization settings' }),
+    ).not.toBeInTheDocument()
+    expect(card.queryByRole('switch', { name: 'Categorization thinking' })).not.toBeInTheDocument()
+  })
+
+  it('it shows the daemon message when saving decisions without a model', async () => {
+    const saved = onDecisions({
+      categorization_engine: 'chat',
+      openrouter_categorization_model: null,
+    })
+    mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer(),
+      'PATCH /api/preferences': { status: 400, error: 'Pick a decision model' },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'Decision model' }))
+    await screen.findByRole('combobox', { name: 'Categorization model' })
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pick a decision model')
+  })
+
+  it('it lists OpenRouter decision models with a placeholder when none is saved', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_categorization_model: null }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer({
+        models: [
+          anOpenRouterModel(),
+          anOpenRouterModel({
+            name: 'openai/gpt-6-luna-decisions',
+            display_name: 'GPT 6 Luna Decisions',
+          }),
+        ],
+      }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('combobox', { name: 'Categorization model' })
+    expect(optionTexts(model)).toEqual([
+      'Pick a model',
+      'nace-ai/drex-max-v2',
+      'openai/gpt-6-luna-decisions',
+    ])
+    expect(model).toHaveValue('')
+  })
+
+  it('it marks a saved decision model not listed as (not available)', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_categorization_model: 'old/model' }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer({
+        models: [
+          anOpenRouterModel(),
+          anOpenRouterModel({
+            name: 'openai/gpt-6-luna-decisions',
+            display_name: 'GPT 6 Luna Decisions',
+          }),
+        ],
+      }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('combobox', { name: 'Categorization model' })
+    expect(optionTexts(model)).toEqual([
+      'nace-ai/drex-max-v2',
+      'openai/gpt-6-luna-decisions',
+      'old/model (not available)',
+    ])
+    expect(model).toHaveValue('old/model')
+  })
+
+  it('it shows a text field for the decision model when the OpenRouter check fails', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions(),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': { status: 502, error: 'down' },
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('textbox', { name: 'Categorization model' })
+    expect(model).toHaveValue('nace-ai/drex-max-v2')
+  })
+
+  it('it shows an empty text field when no decision model is saved and the OpenRouter check fails', async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_categorization_model: null }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': { status: 502, error: 'down' },
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const model = await screen.findByRole('textbox', { name: 'Categorization model' })
+    expect(model).toHaveValue('')
+  })
+
+  it('it saves only the changed threshold and rejects one out of range', async () => {
+    const saved = onDecisions()
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openrouter': anOpenRouterServer(),
+      'PATCH /api/preferences': { ...saved, openrouter_categorization_threshold: 0.7 },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    const threshold = await screen.findByRole('spinbutton', { name: 'Threshold' })
+    await user.clear(threshold)
+    await user.type(threshold, '0.7')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([{ openrouter_categorization_threshold: 0.7 }])
+
+    await user.clear(threshold)
+    await user.type(threshold, '1.5')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Threshold must be between 0 and 1 (got 1.5)',
+    )
+    expect(patchBodies(fetchMock)).toHaveLength(1)
+
+    await user.clear(threshold)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Context length and temperature must be numbers',
+    )
+    expect(patchBodies(fetchMock)).toHaveLength(1)
+  })
+
+  it("it says the key isn't set when the decisions engine is saved without one", async () => {
+    mockApi({
+      'GET /api/preferences': onDecisions({ openrouter_available: false }),
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const card = within(await screen.findByRole('group', { name: 'Categorization' }))
+    expect(
+      card.getByText(
+        'Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.',
+      ),
+    ).toBeInTheDocument()
+    const engines = within(card.getByRole('radiogroup', { name: 'Categorization engine' }))
+    expect(engines.getAllByRole('radio').map((radio) => radio.getAttribute('value'))).toEqual([
+      'chat',
+    ])
+  })
+
 })
 
 /** Opens the "Prompt" disclosure of the `card` ("Summaries" or "Categorization"). */
@@ -1318,4 +1550,18 @@ function patchBodies(fetchMock: ReturnType<typeof mockApi>): unknown[] {
   return fetchMock.mock.calls
     .filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
     .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+}
+
+/** AI with summaries and categorization on, running on OpenRouter decision models. */
+function onDecisions(overrides: Partial<Preferences> = {}): Preferences {
+  return aPreferences({
+    ai_enabled: true,
+    ollama_url: 'http://mac.local:11434',
+    summaries_enabled: true,
+    categorization_enabled: true,
+    categorization_engine: 'decisions',
+    openrouter_available: true,
+    openrouter_categorization_model: 'nace-ai/drex-max-v2',
+    ...overrides,
+  })
 }

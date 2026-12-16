@@ -395,6 +395,9 @@ export interface CreatedCategory {
 /** The provider every AI feature runs on. */
 export type AiProvider = 'ollama' | 'anthropic' | 'openai'
 
+/** Where categorization calls go: the saved chat provider or a decision model. */
+export type CategorizationEngine = 'chat' | 'decisions'
+
 /** How much an Anthropic or OpenAI-compatible model reasons before answering. */
 export type Effort = 'low' | 'medium' | 'high'
 
@@ -425,6 +428,11 @@ export interface Preferences {
   anthropic_tagging_effort: Effort
   categorization_enabled: boolean
   categorization_without_summary: boolean
+  categorization_engine: CategorizationEngine
+  /** Read-only: whether the daemon has an OpenRouter key. */
+  openrouter_available: boolean
+  openrouter_categorization_model: string | null
+  openrouter_categorization_threshold: number
   categorization_model: string
   /** The saved length, or what Auto sizes it to now. */
   categorization_context_length: number
@@ -505,12 +513,14 @@ export type PreferencesPatch = Partial<
     | 'categorization_prompt_is_default'
     | 'anthropic_available'
     | 'openai_available'
+    | 'openrouter_available'
   >
 > & {
   ollama_url?: string
   categorization_context_length?: number | null
   summaries_prompt?: string | null
   categorization_prompt?: string | null
+  openrouter_categorization_model?: string | null
 }
 
 /** Response of `GET /api/llm/ollama?url=`: an Ollama server and its models. */
@@ -550,6 +560,18 @@ export interface OpenAiModel {
   name: string
   /** The most input tokens it takes, when the server lists it. */
   context_window: number | null
+}
+
+/** Response of `GET /api/llm/openrouter`: OpenRouter's decision models, in its order. */
+export interface OpenRouterServer {
+  models: OpenRouterModel[]
+}
+
+export interface OpenRouterModel {
+  /** The model id, e.g. `nace-ai/drex-max-v2`. */
+  name: string
+  display_name: string
+  context_window: number
 }
 
 /** Where a video's membership of a category comes from. */

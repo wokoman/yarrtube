@@ -4,9 +4,9 @@ use super::blocking::run_blocking;
 use super::error::ApiError;
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
-    AiProvider, CategorizationModel, CategorizationPrompt, ContextLength, PlaylistOrder,
-    PlaylistWatched, PreferencesChange, SummaryModel, SummaryPrompt, TaggingModel, Temperature,
-    Theme, UpdatePreferencesError,
+    AiProvider, CategorizationEngine, CategorizationModel, CategorizationPrompt, ContextLength,
+    PlaylistOrder, PlaylistWatched, PreferencesChange, SummaryModel, SummaryPrompt, TaggingModel,
+    Temperature, Theme, Threshold, UpdatePreferencesError,
 };
 use crate::domain::services::{
     PreferencesSearcher, PreferencesSearcherApi, PreferencesUpdater, PreferencesUpdaterApi,
@@ -64,6 +64,11 @@ fn preferences_change(request: UpdatePreferencesRequest) -> Result<PreferencesCh
             .transpose()?,
         categorization_enabled: request.categorization_enabled,
         categorization_without_summary: request.categorization_without_summary,
+        categorization_engine: request
+            .categorization_engine
+            .as_deref()
+            .map(CategorizationEngine::new)
+            .transpose()?,
         categorization_model: request
             .categorization_model
             .map(CategorizationModel::new)
@@ -80,6 +85,14 @@ fn preferences_change(request: UpdatePreferencesRequest) -> Result<PreferencesCh
         categorization_prompt: request
             .categorization_prompt
             .map(|prompt| prompt.map(CategorizationPrompt::new).transpose())
+            .transpose()?,
+        openrouter_categorization_model: request
+            .openrouter_categorization_model
+            .map(|model| model.map(CategorizationModel::new).transpose())
+            .transpose()?,
+        openrouter_categorization_threshold: request
+            .openrouter_categorization_threshold
+            .map(Threshold::new)
             .transpose()?,
         ai_provider: request
             .ai_provider

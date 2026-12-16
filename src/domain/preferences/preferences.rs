@@ -1,6 +1,7 @@
 use super::{
-    AiProvider, AnthropicSettings, CategorizationSettings, OpenAiSettings, PlexPlaylistSettings,
-    PreferencesChange, ProviderAvailability, SummarySettings, TaggingSettings, Theme,
+    AiProvider, AnthropicSettings, CategorizationEngine, CategorizationSettings, OpenAiSettings,
+    OpenRouterSettings, PlexPlaylistSettings, PreferencesChange, ProviderAvailability,
+    SummarySettings, TaggingSettings, Theme,
 };
 use crate::domain::llm_server::{LlmConnection, OllamaUrl};
 use crate::domain::shared::ValidationError;
@@ -21,6 +22,8 @@ pub struct Preferences {
     pub ollama_url: Option<OllamaUrl>,
     pub summaries: SummarySettings,
     pub categorization: CategorizationSettings,
+    pub categorization_engine: CategorizationEngine,
+    pub openrouter: OpenRouterSettings,
     pub anthropic: AnthropicSettings,
     pub openai: OpenAiSettings,
     pub tagging: TaggingSettings,
@@ -44,6 +47,8 @@ impl Default for Preferences {
             ollama_url: None,
             summaries: SummarySettings::default(),
             categorization: CategorizationSettings::default(),
+            categorization_engine: CategorizationEngine::default(),
+            openrouter: OpenRouterSettings::default(),
             anthropic: AnthropicSettings::default(),
             openai: OpenAiSettings::default(),
             tagging: TaggingSettings::default(),
@@ -119,6 +124,8 @@ impl Preferences {
         self.ai_provider != other.ai_provider
             || self.ollama_url != other.ollama_url
             || calls(&self.categorization) != calls(&other.categorization)
+            || self.categorization_engine != other.categorization_engine
+            || self.openrouter != other.openrouter
             || self.anthropic.categorization_model != other.anthropic.categorization_model
             || self.anthropic.categorization_effort != other.anthropic.categorization_effort
             || self.openai.categorization_model != other.openai.categorization_model
@@ -144,14 +151,19 @@ impl Preferences {
     }
 
     /// These preferences with `change` applied, as long as the result is
-    /// consistent: AI can't be on Ollama without a URL, and a hosted provider
-    /// can't be chosen unless it is `available`.
+    /// consistent: AI can't need an Ollama chat call without a URL, a hosted
+    /// provider can't be chosen unless it is `available`, and the decisions
+    /// engine needs a key and a model when it is selected or categorization
+    /// stays on.
     pub fn apply(
         self,
         change: PreferencesChange,
         available: ProviderAvailability,
     ) -> Result<Self, ValidationError> {
         self.ensure_provider_available(&change, available)?;
+        self.ensure_openrouter_has_key(&change, available.openrouter)?;
+        let decisions_selected =
+            change.categorization_engine == Some(CategorizationEngine::Decisions);
         let summaries = SummarySettings {
             enabled: change.summaries_enabled.unwrap_or(self.summaries.enabled),
             model: change.summaries_model.unwrap_or(self.summaries.model),
@@ -187,6 +199,18 @@ impl Preferences {
                 .categorization_prompt
                 .unwrap_or(self.categorization.prompt),
         };
+        let categorization_engine = change
+            .categorization_engine
+            .unwrap_or(self.categorization_engine);
+        let openrouter = OpenRouterSettings {
+            categorization_model: match change.openrouter_categorization_model {
+                Some(model) => model,
+                None => self.openrouter.categorization_model,
+            },
+            categorization_threshold: change
+                .openrouter_categorization_threshold
+                .unwrap_or(self.openrouter.categorization_threshold),
+        };
         let tagging = TaggingSettings {
             enabled: change.tagging_enabled.unwrap_or(self.tagging.enabled),
             model: change.tagging_model.unwrap_or(self.tagging.model),
@@ -217,6 +241,8 @@ impl Preferences {
             ollama_url: change.ollama_url.unwrap_or(self.ollama_url),
             summaries,
             categorization,
+            categorization_engine,
+            openrouter,
             anthropic: AnthropicSettings {
                 summaries_model: change
                     .anthropic_summaries_model
@@ -265,7 +291,9 @@ impl Preferences {
             },
         };
         updated.ensure_openai_models()?;
-        updated.ensure_ai_has_url()
+        updated
+            .ensure_ai_has_url()?
+            .ensure_decisions_have_model(decisions_selected)
     }
 
     /// Without its credential (an Anthropic key, an OpenAI-compatible URL), a
@@ -305,7 +333,9 @@ impl Preferences {
                 "summaries",
             ),
             (
-                self.categorization_available() && self.openai.categorization_model.is_none(),
+                self.categorization_available()
+                    && self.categorization_engine == CategorizationEngine::Chat
+                    && self.openai.categorization_model.is_none(),
                 "categorization",
             ),
             (
@@ -322,8 +352,37 @@ impl Preferences {
         })
     }
 
+    /// Without a key, the decisions engine can't be picked.
+    fn ensure_openrouter_has_key(
+        &self,
+        change: &PreferencesChange,
+        openrouter_available: bool,
+    ) -> Result<(), ValidationError> {
+        match (change.categorization_engine, openrouter_available) {
+            (Some(CategorizationEngine::Decisions), false) => Err(ValidationError(
+                "Set YARRTUBE_OPENROUTER_API_KEY to use decision models".to_string(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// Selecting decisions, turning categorization on with it or leaving it
+    /// on needs a decision model picked.
+    fn ensure_decisions_have_model(
+        self,
+        decisions_selected: bool,
+    ) -> Result<Self, ValidationError> {
+        let decisions = self.categorization_engine == CategorizationEngine::Decisions;
+        let needs_model = decisions && (decisions_selected || self.categorization.enabled);
+        match (needs_model, self.openrouter.categorization_model.is_none()) {
+            (true, true) => Err(ValidationError("Pick a decision model".to_string())),
+            _ => Ok(self),
+        }
+    }
+
     fn ensure_ai_has_url(self) -> Result<Self, ValidationError> {
-        match (self.ai_enabled, self.ai_provider, &self.ollama_url) {
+        let needs_chat = self.ai_enabled && (self.summaries.enabled || self.tagging.enabled);
+        match (needs_chat, self.ai_provider, &self.ollama_url) {
             (true, AiProvider::Ollama, None) => Err(ValidationError(
                 "Ollama URL must be set to enable AI".to_string(),
             )),

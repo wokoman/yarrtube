@@ -6,6 +6,8 @@ use anyhow::Context;
 use rusqlite::{Connection, params, params_from_iter};
 use std::collections::HashMap;
 
+const IDS_PER_READ: usize = 500;
+
 /// Which categories each stored video belongs to.
 pub trait VideoCategoriesRepository: Send + Sync {
     /// One per requested id, `VideoCategories::none` when it has no row.
@@ -29,22 +31,17 @@ impl SqliteVideoCategoriesRepository {
 
 impl VideoCategoriesRepository for SqliteVideoCategoriesRepository {
     fn find_many(&self, ids: &[VideoId]) -> anyhow::Result<Vec<VideoCategories>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let conn = self.db.read()?;
-        let placeholders = vec!["?"; ids.len()].join(", ");
-        let mut stmt = conn
-            .prepare(&format!(
-                "SELECT video_id, category_id FROM video_categories WHERE video_id IN ({placeholders})"
-            ))
-            .context("failed to prepare find many video categories")?;
-        let found = stmt
-            .query_map(
-                params_from_iter(ids.iter().map(|id| id.as_str())),
-                Self::read_row,
-            )
-            .inspect_err(|e| tracing::error!(error = %e, "failed to find video categories"))
-            .context("failed to find video categories")?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .context("failed to read video category row")?;
+        let found = ids
+            .chunks(IDS_PER_READ)
+            .map(|chunk| Self::query_rows(&conn, chunk))
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         let mut by_video = Self::group_by_video(found)?;
         Ok(ids
             .iter()
@@ -79,6 +76,24 @@ impl VideoCategoriesRepository for SqliteVideoCategoriesRepository {
 }
 
 impl SqliteVideoCategoriesRepository {
+    /// The `(video_id, category_id)` rows of one batch of `ids`.
+    fn query_rows(conn: &Connection, ids: &[VideoId]) -> anyhow::Result<Vec<(String, String)>> {
+        let placeholders = vec!["?"; ids.len()].join(", ");
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT video_id, category_id FROM video_categories WHERE video_id IN ({placeholders})"
+            ))
+            .context("failed to prepare find many video categories")?;
+        stmt.query_map(
+            params_from_iter(ids.iter().map(VideoId::as_str)),
+            Self::read_row,
+        )
+        .inspect_err(|e| tracing::error!(error = %e, "failed to find video categories"))
+        .context("failed to find video categories")?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .context("failed to read video category row")
+    }
+
     /// The videos holding `category_id`, by id.
     fn video_ids_in_category(&self, category_id: &CategoryId) -> anyhow::Result<Vec<VideoId>> {
         let conn = self.db.read()?;
