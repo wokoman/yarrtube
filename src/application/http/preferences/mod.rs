@@ -119,6 +119,33 @@ fn preferences_change(request: UpdatePreferencesRequest) -> Result<PreferencesCh
             .as_deref()
             .map(Effort::new)
             .transpose()?,
+        openai_summaries_model: request
+            .openai_summaries_model
+            .map(SummaryModel::new)
+            .transpose()?,
+        openai_summaries_effort: request
+            .openai_summaries_effort
+            .as_deref()
+            .map(Effort::new)
+            .transpose()?,
+        openai_categorization_model: request
+            .openai_categorization_model
+            .map(CategorizationModel::new)
+            .transpose()?,
+        openai_categorization_effort: request
+            .openai_categorization_effort
+            .as_deref()
+            .map(Effort::new)
+            .transpose()?,
+        openai_tagging_model: request
+            .openai_tagging_model
+            .map(TaggingModel::new)
+            .transpose()?,
+        openai_tagging_effort: request
+            .openai_tagging_effort
+            .as_deref()
+            .map(Effort::new)
+            .transpose()?,
         plex_playlist_watched: request
             .plex_playlist_watched
             .as_deref()

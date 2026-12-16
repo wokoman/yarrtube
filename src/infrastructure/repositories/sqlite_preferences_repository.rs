@@ -1,9 +1,9 @@
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, CategorizationModel, CategorizationPrompt,
-    CategorizationSettings, ContextLength, PlaylistOrder, PlaylistWatched, PlexPlaylistSettings,
-    Preferences, SummaryModel, SummaryPrompt, SummarySettings, TaggingModel, TaggingSettings,
-    Temperature, Theme,
+    CategorizationSettings, ContextLength, OpenAiSettings, PlaylistOrder, PlaylistWatched,
+    PlexPlaylistSettings, Preferences, SummaryModel, SummaryPrompt, SummarySettings, TaggingModel,
+    TaggingSettings, Temperature, Theme,
 };
 use crate::infrastructure::shared::sqlite_connection::Database;
 use anyhow::Context;
@@ -101,6 +101,12 @@ struct StoredPreferences {
     tagging_context_length: Option<i64>,
     anthropic_tagging_model: Option<String>,
     anthropic_tagging_effort: Option<String>,
+    openai_summaries_model: Option<String>,
+    openai_summaries_effort: Option<String>,
+    openai_categorization_model: Option<String>,
+    openai_categorization_effort: Option<String>,
+    openai_tagging_model: Option<String>,
+    openai_tagging_effort: Option<String>,
     plex_playlist_watched: Option<String>,
     plex_playlist_order: Option<String>,
 }
@@ -169,6 +175,30 @@ impl From<&Preferences> for StoredPreferences {
             anthropic_tagging_effort: Some(
                 preferences.anthropic.tagging_effort.as_str().to_string(),
             ),
+            openai_summaries_model: preferences
+                .openai
+                .summaries_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openai_summaries_effort: Some(preferences.openai.summaries_effort.as_str().to_string()),
+            openai_categorization_model: preferences
+                .openai
+                .categorization_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openai_categorization_effort: Some(
+                preferences
+                    .openai
+                    .categorization_effort
+                    .as_str()
+                    .to_string(),
+            ),
+            openai_tagging_model: preferences
+                .openai
+                .tagging_model
+                .as_ref()
+                .map(|model| model.as_str().to_string()),
+            openai_tagging_effort: Some(preferences.openai.tagging_effort.as_str().to_string()),
             plex_playlist_watched: Some(preferences.plex_playlists.watched.as_str().to_string()),
             plex_playlist_order: Some(preferences.plex_playlists.order.as_str().to_string()),
         }
@@ -293,6 +323,29 @@ impl From<StoredPreferences> for Preferences {
                     .anthropic_tagging_effort
                     .and_then(|effort| Effort::new(&effort).ok())
                     .unwrap_or(defaults.anthropic.tagging_effort),
+            },
+            openai: OpenAiSettings {
+                summaries_model: stored
+                    .openai_summaries_model
+                    .and_then(|model| SummaryModel::new(model).ok()),
+                summaries_effort: stored
+                    .openai_summaries_effort
+                    .and_then(|effort| Effort::new(&effort).ok())
+                    .unwrap_or(defaults.openai.summaries_effort),
+                categorization_model: stored
+                    .openai_categorization_model
+                    .and_then(|model| CategorizationModel::new(model).ok()),
+                categorization_effort: stored
+                    .openai_categorization_effort
+                    .and_then(|effort| Effort::new(&effort).ok())
+                    .unwrap_or(defaults.openai.categorization_effort),
+                tagging_model: stored
+                    .openai_tagging_model
+                    .and_then(|model| TaggingModel::new(model).ok()),
+                tagging_effort: stored
+                    .openai_tagging_effort
+                    .and_then(|effort| Effort::new(&effort).ok())
+                    .unwrap_or(defaults.openai.tagging_effort),
             },
             plex_playlists: PlexPlaylistSettings {
                 watched: stored
@@ -598,6 +651,29 @@ mod tests {
     }
 
     #[test]
+    fn it_should_round_trip_the_openai_settings() {
+        let db = TestDatabase::new();
+        let repository = SqlitePreferencesRepository::new(db.database());
+        let preferences = Preferences {
+            ai_enabled: true,
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings {
+                summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+                summaries_effort: Effort::High,
+                categorization_model: Some(CategorizationModel::new("glm-5.3-flash").unwrap()),
+                categorization_effort: Effort::Medium,
+                tagging_model: Some(TaggingModel::new("deepseek-v4.1-flash").unwrap()),
+                tagging_effort: Effort::High,
+            },
+            ..Preferences::default()
+        };
+
+        repository.save(&preferences).unwrap();
+
+        assert_eq!(repository.find().unwrap(), Some(preferences));
+    }
+
+    #[test]
     fn it_should_read_preferences_without_provider_keys_as_their_defaults() {
         let db = TestDatabase::new();
         db.connection()
@@ -628,6 +704,31 @@ mod tests {
             Some(Some(LlmConnection::Ollama(
                 OllamaUrl::new("http://mac.local:11434").unwrap()
             )))
+        );
+    }
+
+    #[test]
+    fn it_should_read_preferences_without_openai_keys_as_their_defaults() {
+        let db = TestDatabase::new();
+        db.connection()
+            .execute(
+                "INSERT INTO preferences (id, data) VALUES (1, '{\"ai_provider\": \"openai\", \"anthropic_summaries_model\": \"claude-sonnet-5-5\"}')",
+                [],
+            )
+            .unwrap();
+        let repository = SqlitePreferencesRepository::new(db.database());
+
+        assert_eq!(
+            repository.find().map_err(|e| e.to_string()),
+            Ok(Some(Preferences {
+                ai_provider: AiProvider::OpenAi,
+                anthropic: AnthropicSettings {
+                    summaries_model: SummaryModel::new("claude-sonnet-5-5").unwrap(),
+                    ..AnthropicSettings::default()
+                },
+                openai: OpenAiSettings::default(),
+                ..Preferences::default()
+            }))
         );
     }
 

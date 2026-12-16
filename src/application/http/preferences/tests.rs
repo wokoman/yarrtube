@@ -4,9 +4,9 @@ use crate::application::http::test_support::categorization_resetter;
 use crate::domain::category::{Category, CategoryColor, CategoryId, CategoryName, CategoryPrompt};
 use crate::domain::llm_server::{Effort, OllamaUrl};
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, CategorizationSettings, PlaylistOrder, PlaylistWatched,
-    PlexPlaylistSettings, Preferences, ResolvedPreferences, SummarySettings, TaggingModel,
-    TaggingSettings,
+    AiProvider, AnthropicSettings, CategorizationSettings, OpenAiSettings, PlaylistOrder,
+    PlaylistWatched, PlexPlaylistSettings, Preferences, ProviderAvailability, ResolvedPreferences,
+    SummarySettings, TaggingModel, TaggingSettings,
 };
 use crate::domain::services::{PlexEpisodeFinder, PlexLabelSyncer, VideoOwnerFinder};
 use crate::domain::task::{ScheduledTask, Task, TaskStatus};
@@ -50,7 +50,7 @@ async fn it_should_return_the_defaults_if_nothing_saved() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -73,7 +73,7 @@ async fn it_should_return_an_auto_context_length_from_the_categories_with_a_prom
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         category_repository,
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -100,7 +100,7 @@ async fn it_should_return_4096_for_auto_with_few_categories() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         category_repository,
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -206,7 +206,7 @@ async fn it_should_return_the_ai_defaults_if_nothing_saved() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -358,7 +358,7 @@ async fn it_should_reset_failed_verdicts_when_the_categorization_model_changes()
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
-            false,
+            ProviderAvailability::default(),
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -429,7 +429,7 @@ async fn it_should_reset_failed_verdicts_when_the_categorization_generation_sett
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
-            false,
+            ProviderAvailability::default(),
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -510,7 +510,7 @@ async fn it_should_keep_failed_verdicts_when_the_same_settings_are_saved() {
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
-            false,
+            ProviderAvailability::default(),
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -539,7 +539,7 @@ async fn it_should_keep_failed_verdicts_when_the_shipped_categorization_prompt_i
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        false,
+        ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -563,7 +563,7 @@ async fn it_should_return_the_categorization_defaults_if_nothing_saved() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -588,7 +588,7 @@ async fn it_should_ship_the_categorization_prompt_v2_batch() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -612,7 +612,7 @@ async fn it_should_return_the_categorization_generation_defaults_if_nothing_save
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -1299,7 +1299,7 @@ async fn it_should_return_saved_preferences() {
     let preferences_searcher = PreferencesSearcher::new(
         repository,
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -1319,7 +1319,10 @@ async fn it_should_read_the_anthropic_defaults_and_availability() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        true,
+        ProviderAvailability {
+            anthropic: true,
+            openai: false,
+        },
     );
 
     let response = get(preferences_searcher).await;
@@ -1333,6 +1336,35 @@ async fn it_should_read_the_anthropic_defaults_and_availability() {
             anthropic_summaries_effort: "low".to_string(),
             anthropic_categorization_model: "claude-haiku-5-5".to_string(),
             anthropic_categorization_effort: "low".to_string(),
+            ..all_on_response()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_read_the_openai_defaults_and_availability() {
+    let db = TestDatabase::new();
+    let preferences_searcher = PreferencesSearcher::new(
+        Arc::new(SqlitePreferencesRepository::new(db.database())),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        ProviderAvailability {
+            openai: true,
+            ..ProviderAvailability::default()
+        },
+    );
+
+    let response = get(preferences_searcher).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            openai_available: true,
+            openai_summaries_model: None,
+            openai_summaries_effort: "low".to_string(),
+            openai_categorization_model: None,
+            openai_categorization_effort: "low".to_string(),
+            openai_tagging_model: None,
+            openai_tagging_effort: "low".to_string(),
             ..all_on_response()
         })
     );
@@ -1358,7 +1390,10 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        true,
+        ProviderAvailability {
+            anthropic: true,
+            openai: false,
+        },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1403,6 +1438,268 @@ async fn it_should_save_the_anthropic_provider_and_settings() {
 }
 
 #[tokio::test]
+async fn it_should_accept_ai_on_openai_when_disabled_features_have_no_model() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            openai: true,
+            ..ProviderAvailability::default()
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        ai_provider: Some("openai".to_string()),
+        summaries_enabled: Some(true),
+        tagging_enabled: Some(false),
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            ai_enabled: true,
+            ai_provider: "openai".to_string(),
+            summaries_enabled: true,
+            tagging_enabled: false,
+            openai_available: true,
+            openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            ai_enabled: true,
+            ai_provider: AiProvider::OpenAi,
+            summaries: SummarySettings {
+                enabled: true,
+                ..SummarySettings::default()
+            },
+            tagging: TaggingSettings {
+                enabled: false,
+                ..TaggingSettings::default()
+            },
+            openai: OpenAiSettings {
+                summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+                ..OpenAiSettings::default()
+            },
+            ..Preferences::default()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_accept_ai_on_openai_when_categorization_cannot_run_without_summaries() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            openai: true,
+            ..ProviderAvailability::default()
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        ai_provider: Some("openai".to_string()),
+        summaries_enabled: Some(false),
+        categorization_enabled: Some(true),
+        tagging_enabled: Some(false),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            ai_enabled: true,
+            ai_provider: "openai".to_string(),
+            summaries_enabled: false,
+            categorization_enabled: true,
+            tagging_enabled: false,
+            openai_available: true,
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            ai_enabled: true,
+            ai_provider: AiProvider::OpenAi,
+            summaries: SummarySettings {
+                enabled: false,
+                ..SummarySettings::default()
+            },
+            categorization: CategorizationSettings {
+                enabled: true,
+                ..CategorizationSettings::default()
+            },
+            tagging: TaggingSettings {
+                enabled: false,
+                ..TaggingSettings::default()
+            },
+            ..Preferences::default()
+        })
+    );
+}
+
+#[tokio::test]
+async fn it_should_reject_ai_on_openai_without_a_model_for_an_enabled_feature() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            openai: true,
+            ..ProviderAvailability::default()
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_enabled: Some(true),
+        ai_provider: Some("openai".to_string()),
+        summaries_enabled: Some(true),
+        tagging_enabled: Some(true),
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Pick an OpenAI-compatible model for tagging"
+        ))
+    );
+    assert_eq!(repository.find().unwrap(), None);
+}
+
+#[tokio::test]
+async fn it_should_reject_the_openai_provider_without_a_url() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = preferences_updater(&db, repository.clone());
+    let request = UpdatePreferencesRequest {
+        ai_provider: Some("openai".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Err(ApiError::bad_request(
+            "Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server"
+        ))
+    );
+    assert_eq!(repository.find().unwrap(), None);
+}
+
+#[tokio::test]
+async fn it_should_save_the_openai_provider_and_settings() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let ollama_settings = Preferences {
+        summaries: SummarySettings {
+            model: SummaryModel::new("gemma3:4b").unwrap(),
+            ..SummarySettings::default()
+        },
+        ..Preferences::default()
+    };
+    repository.save(&ollama_settings).unwrap();
+    let preferences_updater = PreferencesUpdater::new(
+        repository.clone(),
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database())),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability {
+            openai: true,
+            ..ProviderAvailability::default()
+        },
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        ai_provider: Some("openai".to_string()),
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        openai_summaries_effort: Some("high".to_string()),
+        openai_categorization_model: Some("glm-5.3-flash".to_string()),
+        openai_categorization_effort: Some("medium".to_string()),
+        openai_tagging_model: Some("deepseek-v4.1-flash".to_string()),
+        openai_tagging_effort: Some("medium".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            summaries_model: "gemma3:4b".to_string(),
+            ai_provider: "openai".to_string(),
+            openai_available: true,
+            openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+            openai_summaries_effort: "high".to_string(),
+            openai_categorization_model: Some("glm-5.3-flash".to_string()),
+            openai_categorization_effort: "medium".to_string(),
+            openai_tagging_model: Some("deepseek-v4.1-flash".to_string()),
+            openai_tagging_effort: "medium".to_string(),
+            ..all_on_response()
+        })
+    );
+    assert_eq!(
+        repository.find().unwrap(),
+        Some(Preferences {
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings {
+                summaries_model: Some(SummaryModel::new("deepseek-v4.1-flash").unwrap()),
+                summaries_effort: Effort::High,
+                categorization_model: Some(
+                    crate::domain::preferences::CategorizationModel::new("glm-5.3-flash").unwrap()
+                ),
+                categorization_effort: Effort::Medium,
+                tagging_model: Some(TaggingModel::new("deepseek-v4.1-flash").unwrap()),
+                tagging_effort: Effort::Medium,
+            },
+            ..ollama_settings
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_reject_the_anthropic_provider_without_a_key() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
@@ -1424,9 +1721,9 @@ async fn it_should_reject_the_anthropic_provider_without_a_key() {
 }
 
 #[tokio::test]
-async fn it_should_reject_an_unknown_provider() {
+async fn it_should_reject_an_unknown_provider_naming_openai() {
     let request = UpdatePreferencesRequest {
-        ai_provider: Some("openai".to_string()),
+        ai_provider: Some("gemini".to_string()),
         ..UpdatePreferencesRequest::default()
     };
 
@@ -1435,7 +1732,7 @@ async fn it_should_reject_an_unknown_provider() {
     assert_eq!(
         response,
         Err(ApiError::bad_request(
-            "AI provider must be \"ollama\" or \"anthropic\" (got \"openai\")"
+            "AI provider must be \"ollama\", \"anthropic\" or \"openai\" (got \"gemini\")"
         ))
     );
 }
@@ -1469,7 +1766,10 @@ async fn it_should_enable_ai_on_anthropic_without_an_ollama_url() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        true,
+        ProviderAvailability {
+            anthropic: true,
+            openai: false,
+        },
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1521,6 +1821,26 @@ async fn it_should_ignore_a_sent_anthropic_available() {
 }
 
 #[tokio::test]
+async fn it_should_ignore_a_sent_openai_available() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let preferences_updater = preferences_updater(&db, repository.clone());
+    let request: UpdatePreferencesRequest =
+        serde_json::from_value(serde_json::json!({"openai_available": true})).unwrap();
+
+    let response = update(preferences_updater, request).await;
+
+    assert_eq!(
+        response,
+        Ok(PreferencesResponse {
+            openai_available: false,
+            ..all_on_response()
+        })
+    );
+    assert_eq!(repository.find().unwrap(), Some(Preferences::default()));
+}
+
+#[tokio::test]
 async fn it_should_reset_failed_summaries_when_the_provider_changes() {
     let requests = [
         UpdatePreferencesRequest {
@@ -1550,7 +1870,10 @@ async fn it_should_reset_failed_summaries_when_the_provider_changes() {
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
-            true,
+            ProviderAvailability {
+                anthropic: true,
+                openai: false,
+            },
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -1567,6 +1890,34 @@ async fn it_should_reset_failed_summaries_when_the_provider_changes() {
             })
         );
     }
+}
+
+#[tokio::test]
+async fn it_should_reset_failed_summaries_when_the_openai_summaries_model_changes() {
+    let db = TestDatabase::new();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = failed_summary_video();
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = preferences_updater(
+        &db,
+        Arc::new(SqlitePreferencesRepository::new(db.database())),
+    );
+    let request = UpdatePreferencesRequest {
+        openai_summaries_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            summary: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
 }
 
 #[tokio::test]
@@ -1617,7 +1968,10 @@ async fn it_should_reset_failed_verdicts_when_the_anthropic_categorization_effor
             Arc::new(CategoryLock::default()),
             Arc::new(SqliteCategoryRepository::new(db.database())),
             categorization_resetter(db.database()),
-            true,
+            ProviderAvailability {
+                anthropic: true,
+                openai: false,
+            },
             None,
             test_support::tag_backfiller(db.database(), fixed_timestamp()),
         );
@@ -1638,6 +1992,64 @@ async fn it_should_reset_failed_verdicts_when_the_anthropic_categorization_effor
             })
         );
     }
+}
+
+#[tokio::test]
+async fn it_should_reset_failed_verdicts_when_the_openai_categorization_effort_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let verdict_repository = Arc::new(SqliteVideoCategoryVerdictRepository::new(db.database()));
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        id: verdict_video_id(),
+        ..Video::create(
+            YoutubeVideoId::new("yt1").unwrap(),
+            "A video",
+            fixed_timestamp(),
+        )
+        .mark_categorization_failed(fixed_timestamp())
+    };
+    video_repository.insert(&video).unwrap();
+    let decided = [
+        verdict("chess", Verdict::Yes),
+        verdict("funny", Verdict::No),
+    ];
+    decided
+        .iter()
+        .chain(&[verdict("tech", Verdict::Failed)])
+        .for_each(|verdict| verdict_repository.save(verdict).unwrap());
+    let preferences_updater = PreferencesUpdater::new(
+        repository,
+        Arc::new(SqliteVideoRepository::new(db.database())),
+        Arc::new(FixedClock(fixed_timestamp())),
+        verdict_repository.clone(),
+        Arc::new(CategoryLock::default()),
+        Arc::new(SqliteCategoryRepository::new(db.database())),
+        categorization_resetter(db.database()),
+        ProviderAvailability::default(),
+        None,
+        test_support::tag_backfiller(db.database(), fixed_timestamp()),
+    );
+    let request = UpdatePreferencesRequest {
+        openai_categorization_effort: Some("high".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        verdict_repository.find_many(&[verdict_video_id()]).unwrap(),
+        decided.to_vec()
+    );
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            categorization: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
 }
 
 #[tokio::test]
@@ -1672,7 +2084,7 @@ async fn it_should_read_the_plex_playlist_preferences_as_their_defaults() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -1757,7 +2169,7 @@ async fn it_should_request_a_label_sync_now_when_a_playlist_preference_changes()
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        false,
+        ProviderAvailability::default(),
         Some(label_syncer(&db, task_repository.clone())),
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1796,7 +2208,7 @@ async fn it_should_not_request_a_label_sync_when_a_playlist_preference_is_saved_
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        false,
+        ProviderAvailability::default(),
         Some(label_syncer(&db, task_repository.clone())),
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1831,7 +2243,7 @@ async fn it_should_save_a_playlist_preference_without_plex_configured() {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        false,
+        ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     );
@@ -1868,7 +2280,7 @@ async fn it_should_read_home_show_new_for_you_as_true_by_default() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -1913,7 +2325,7 @@ async fn it_should_read_the_tagging_defaults() {
     let preferences_searcher = PreferencesSearcher::new(
         Arc::new(SqlitePreferencesRepository::new(db.database())),
         Arc::new(SqliteCategoryRepository::new(db.database())),
-        false,
+        ProviderAvailability::default(),
     );
 
     let response = get(preferences_searcher).await;
@@ -2110,6 +2522,32 @@ async fn it_should_retry_failed_taggings_if_the_ollama_url_changes() {
 }
 
 #[tokio::test]
+async fn it_should_reset_failed_taggings_when_the_openai_tagging_model_changes() {
+    let db = TestDatabase::new();
+    let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = failed_tagging_video();
+    video_repository.insert(&video).unwrap();
+    let preferences_updater = preferences_updater(&db, repository);
+    let request = UpdatePreferencesRequest {
+        openai_tagging_model: Some("deepseek-v4.1-flash".to_string()),
+        ..UpdatePreferencesRequest::default()
+    };
+
+    update(preferences_updater, request).await.unwrap();
+
+    assert_eq!(
+        video_repository.find(&video.id).unwrap(),
+        Some(Video {
+            version: 1,
+            tagging: StepState::pending(),
+            updated_at: fixed_timestamp(),
+            ..video
+        })
+    );
+}
+
+#[tokio::test]
 async fn it_should_keep_failed_taggings_if_tagging_is_only_turned_on() {
     let db = TestDatabase::new();
     let repository = Arc::new(SqlitePreferencesRepository::new(db.database()));
@@ -2209,7 +2647,7 @@ fn any_preferences_updater() -> PreferencesUpdater {
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(database())),
         categorization_resetter(database()),
-        false,
+        ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(database(), fixed_timestamp()),
     )
@@ -2227,7 +2665,7 @@ fn preferences_updater(
         Arc::new(CategoryLock::default()),
         Arc::new(SqliteCategoryRepository::new(db.database())),
         categorization_resetter(db.database()),
-        false,
+        ProviderAvailability::default(),
         None,
         test_support::tag_backfiller(db.database(), fixed_timestamp()),
     )
@@ -2361,7 +2799,7 @@ fn all_on_response() -> PreferencesResponse {
         ..PreferencesResponse::from(ResolvedPreferences {
             preferences: Preferences::default(),
             categorization_context_length: ContextLength::auto(0),
-            anthropic_available: false,
+            available: ProviderAvailability::default(),
         })
     }
 }

@@ -1,13 +1,14 @@
 use crate::domain::shared::ValidationError;
 use std::fmt;
 
-/// Where every AI feature runs: a user-hosted Ollama server, or Anthropic's
-/// API with the key from the environment.
+/// Where every AI feature runs: a user-hosted Ollama server, Anthropic's API
+/// with the key from the environment, or any OpenAI-compatible server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AiProvider {
     #[default]
     Ollama,
     Anthropic,
+    OpenAi,
 }
 
 impl AiProvider {
@@ -15,8 +16,9 @@ impl AiProvider {
         match value {
             "ollama" => Ok(Self::Ollama),
             "anthropic" => Ok(Self::Anthropic),
+            "openai" => Ok(Self::OpenAi),
             _ => Err(ValidationError(format!(
-                "AI provider must be \"ollama\" or \"anthropic\" (got \"{value}\")"
+                "AI provider must be \"ollama\", \"anthropic\" or \"openai\" (got \"{value}\")"
             ))),
         }
     }
@@ -25,6 +27,7 @@ impl AiProvider {
         match self {
             Self::Ollama => "ollama",
             Self::Anthropic => "anthropic",
+            Self::OpenAi => "openai",
         }
     }
 }
@@ -50,6 +53,11 @@ mod tests {
     }
 
     #[test]
+    fn it_should_parse_openai() {
+        assert_eq!(AiProvider::new("openai"), Ok(AiProvider::OpenAi));
+    }
+
+    #[test]
     fn it_should_reject_an_unknown_provider() {
         assert_eq!(AiProvider::new("Anthropic"), Err(rejected("Anthropic")));
     }
@@ -61,7 +69,7 @@ mod tests {
 
     fn rejected(value: &str) -> ValidationError {
         ValidationError(format!(
-            "AI provider must be \"ollama\" or \"anthropic\" (got \"{value}\")"
+            "AI provider must be \"ollama\", \"anthropic\" or \"openai\" (got \"{value}\")"
         ))
     }
 }

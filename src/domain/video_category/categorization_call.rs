@@ -1,6 +1,6 @@
 use crate::domain::llm_server::{Effort, LlmModel};
 use crate::domain::preferences::{
-    AnthropicSettings, CategorizationPrompt, CategorizationSettings, ContextLength,
+    AnthropicSettings, CategorizationPrompt, CategorizationSettings, ContextLength, OpenAiSettings,
 };
 
 /// What each call of one categorization sends, resolved from the provider.
@@ -11,7 +11,7 @@ pub struct CategorizationCall {
     pub context_length: ContextLength,
     /// Ollama only.
     pub temperature: f64,
-    /// Anthropic only.
+    /// Anthropic and OpenAI-compatible only.
     pub effort: Effort,
 }
 
@@ -36,6 +36,23 @@ impl CategorizationCall {
     ) -> Self {
         Self {
             model: settings.categorization_model.as_str().to_string(),
+            prompt,
+            context_length: ContextLength::of_window(listed.context_window),
+            temperature: 0.0,
+            effort: settings.categorization_effort,
+        }
+    }
+
+    /// The saved OpenAI-compatible settings with the shared `prompt`, for the
+    /// model as the server listed it.
+    pub fn openai(
+        model: impl Into<String>,
+        settings: &OpenAiSettings,
+        prompt: CategorizationPrompt,
+        listed: &LlmModel,
+    ) -> Self {
+        Self {
+            model: model.into(),
             prompt,
             context_length: ContextLength::of_window(listed.context_window),
             temperature: 0.0,

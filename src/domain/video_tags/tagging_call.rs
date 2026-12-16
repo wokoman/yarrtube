@@ -1,5 +1,7 @@
 use crate::domain::llm_server::Effort;
-use crate::domain::preferences::{AnthropicSettings, ContextLength, TaggingSettings};
+use crate::domain::preferences::{
+    AnthropicSettings, ContextLength, OpenAiSettings, TaggingModel, TaggingSettings,
+};
 
 /// Room for one short JSON answer, reasoning included.
 const MAX_OUTPUT_TOKENS: u32 = 2048;
@@ -9,7 +11,7 @@ const MAX_OUTPUT_TOKENS: u32 = 2048;
 pub struct TaggingCall {
     pub model: String,
     pub context_length: ContextLength,
-    /// Anthropic only.
+    /// Anthropic and OpenAI-compatible only.
     pub effort: Effort,
     pub max_output_tokens: u32,
 }
@@ -27,6 +29,15 @@ impl TaggingCall {
     pub fn anthropic(settings: &AnthropicSettings) -> Self {
         Self {
             model: settings.tagging_model.as_str().to_string(),
+            context_length: TaggingSettings::default().context_length,
+            effort: settings.tagging_effort,
+            max_output_tokens: MAX_OUTPUT_TOKENS,
+        }
+    }
+
+    pub fn openai(model: &TaggingModel, settings: &OpenAiSettings) -> Self {
+        Self {
+            model: model.as_str().to_string(),
             context_length: TaggingSettings::default().context_length,
             effort: settings.tagging_effort,
             max_output_tokens: MAX_OUTPUT_TOKENS,

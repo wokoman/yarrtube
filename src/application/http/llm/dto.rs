@@ -20,6 +20,17 @@ pub struct OllamaModelResponse {
     pub thinking: bool,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct OpenAiResponse {
+    pub models: Vec<OpenAiModelResponse>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct OpenAiModelResponse {
+    pub name: String,
+    pub context_window: Option<u32>,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct AnthropicResponse {
     pub models: Vec<AnthropicModelResponse>,
@@ -63,6 +74,27 @@ impl From<LlmServer> for AnthropicResponse {
                 .into_iter()
                 .map(AnthropicModelResponse::from)
                 .collect(),
+        }
+    }
+}
+
+impl From<LlmServer> for OpenAiResponse {
+    fn from(server: LlmServer) -> Self {
+        Self {
+            models: server
+                .models
+                .into_iter()
+                .map(OpenAiModelResponse::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<LlmModel> for OpenAiModelResponse {
+    fn from(model: LlmModel) -> Self {
+        Self {
+            name: model.name,
+            context_window: model.context_window,
         }
     }
 }

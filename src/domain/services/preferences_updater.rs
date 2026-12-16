@@ -1,5 +1,6 @@
 use crate::domain::preferences::{
-    Preferences, PreferencesChange, ResolvedPreferences, UpdatePreferencesError,
+    Preferences, PreferencesChange, ProviderAvailability, ResolvedPreferences,
+    UpdatePreferencesError,
 };
 use crate::domain::services::{
     CategorizationResetter, CategorizationResetterApi, PlexLabelSyncer, PlexLabelSyncerApi,
@@ -23,7 +24,7 @@ pub struct PreferencesUpdater {
     video_category_verdict_repository: Arc<dyn VideoCategoryVerdictRepository>,
     category_lock: Arc<CategoryLock>,
     category_repository: Arc<dyn CategoryRepository>,
-    anthropic_available: bool,
+    available: ProviderAvailability,
     plex_label_syncer: Option<PlexLabelSyncer>,
     tag_backfiller: TagBackfiller,
 }
@@ -38,7 +39,7 @@ impl PreferencesUpdater {
         category_lock: Arc<CategoryLock>,
         category_repository: Arc<dyn CategoryRepository>,
         categorization_resetter: CategorizationResetter,
-        anthropic_available: bool,
+        available: ProviderAvailability,
         plex_label_syncer: Option<PlexLabelSyncer>,
         tag_backfiller: TagBackfiller,
     ) -> Self {
@@ -50,7 +51,7 @@ impl PreferencesUpdater {
             video_category_verdict_repository,
             category_lock,
             category_repository,
-            anthropic_available,
+            available,
             plex_label_syncer,
             tag_backfiller,
         }
@@ -80,7 +81,7 @@ impl PreferencesUpdaterApi for PreferencesUpdater {
         let stored = self.stored()?;
         let updated = stored
             .clone()
-            .apply(change, self.anthropic_available)
+            .apply(change, self.available)
             .map_err(UpdatePreferencesError::Invalid)?;
         self.repository
             .save(&updated)
@@ -124,7 +125,7 @@ impl PreferencesUpdater {
         Ok(ResolvedPreferences::new(
             preferences,
             &categories,
-            self.anthropic_available,
+            self.available,
         ))
     }
 

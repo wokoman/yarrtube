@@ -28,6 +28,12 @@ export interface AiSettingsForm {
   tagging_context_length: string
   anthropic_tagging_model: string
   anthropic_tagging_effort: Effort
+  openai_summaries_model: string
+  openai_summaries_effort: Effort
+  openai_categorization_model: string
+  openai_categorization_effort: Effort
+  openai_tagging_model: string
+  openai_tagging_effort: Effort
 }
 
 /** The form showing `preferences`. */
@@ -58,6 +64,12 @@ export function formFrom(preferences: Preferences): AiSettingsForm {
     tagging_context_length: String(preferences.tagging_context_length),
     anthropic_tagging_model: preferences.anthropic_tagging_model,
     anthropic_tagging_effort: preferences.anthropic_tagging_effort,
+    openai_summaries_model: preferences.openai_summaries_model ?? '',
+    openai_summaries_effort: preferences.openai_summaries_effort,
+    openai_categorization_model: preferences.openai_categorization_model ?? '',
+    openai_categorization_effort: preferences.openai_categorization_effort,
+    openai_tagging_model: preferences.openai_tagging_model ?? '',
+    openai_tagging_effort: preferences.openai_tagging_effort,
   }
 }
 
@@ -106,6 +118,18 @@ export function changedFields(
     tagging_context_length: toNumber(form.tagging_context_length),
     anthropic_tagging_model: form.anthropic_tagging_model,
     anthropic_tagging_effort: form.anthropic_tagging_effort,
+    openai_summaries_model: openaiModel(
+      form.openai_summaries_model,
+      saved.openai_summaries_model,
+    ),
+    openai_summaries_effort: form.openai_summaries_effort,
+    openai_categorization_model: openaiModel(
+      form.openai_categorization_model,
+      saved.openai_categorization_model,
+    ),
+    openai_categorization_effort: form.openai_categorization_effort,
+    openai_tagging_model: openaiModel(form.openai_tagging_model, saved.openai_tagging_model),
+    openai_tagging_effort: form.openai_tagging_effort,
   }
   const before: PreferencesPatch = { ...saved, ollama_url: saved.ollama_url ?? '' }
   const changed: PreferencesPatch = Object.fromEntries(
@@ -150,6 +174,11 @@ function toNumber(text: string): number {
   return text.trim() === '' ? Number.NaN : Number(text)
 }
 
+/** An empty OpenAI-compatible model field keeps the saved model, or stays unset. */
+function openaiModel(text: string, saved: string | null): string | null {
+  return text === '' ? saved : text
+}
+
 /**
  * The choices for "Model": every model the provider has, in its order, and
  * `selected` marked `(<missing>)` when the provider doesn't have it.
@@ -158,8 +187,12 @@ export function modelOptions(
   models: string[],
   selected: string,
   missing: string,
+  placeholder?: string,
 ): { value: string; label: string }[] {
   const offered = models.map((model) => ({ value: model, label: model }))
+  if (placeholder !== undefined && selected === '') {
+    return [{ value: '', label: placeholder }, ...offered]
+  }
   return models.includes(selected)
     ? offered
     : [...offered, { value: selected, label: `${selected} (${missing})` }]

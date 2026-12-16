@@ -9,6 +9,8 @@ const NAMES: [keyof PreferencesPatch, string][] = [
   ['summaries_model', 'Summaries model'],
   ['anthropic_summaries_model', 'Summaries model'],
   ['anthropic_summaries_effort', 'Summaries effort'],
+  ['openai_summaries_model', 'Summaries model'],
+  ['openai_summaries_effort', 'Summaries effort'],
   ['summaries_context_length', 'Summaries context length'],
   ['summaries_temperature', 'Summaries temperature'],
   ['summaries_thinking', 'Summaries thinking'],
@@ -17,6 +19,8 @@ const NAMES: [keyof PreferencesPatch, string][] = [
   ['categorization_model', 'Categorization model'],
   ['anthropic_categorization_model', 'Categorization model'],
   ['anthropic_categorization_effort', 'Categorization effort'],
+  ['openai_categorization_model', 'Categorization model'],
+  ['openai_categorization_effort', 'Categorization effort'],
   ['categorization_context_length', 'Categorization context length'],
   ['categorization_temperature', 'Categorization temperature'],
   ['categorization_thinking', 'Categorization thinking'],
@@ -25,6 +29,8 @@ const NAMES: [keyof PreferencesPatch, string][] = [
   ['tagging_model', 'Tagging model'],
   ['anthropic_tagging_model', 'Tagging model'],
   ['anthropic_tagging_effort', 'Tagging effort'],
+  ['openai_tagging_model', 'Tagging model'],
+  ['openai_tagging_effort', 'Tagging effort'],
   ['tagging_context_length', 'Tagging context length'],
 ]
 

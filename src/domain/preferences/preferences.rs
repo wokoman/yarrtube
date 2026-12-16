@@ -1,6 +1,6 @@
 use super::{
-    AiProvider, AnthropicSettings, CategorizationSettings, PlexPlaylistSettings, PreferencesChange,
-    SummarySettings, TaggingSettings, Theme,
+    AiProvider, AnthropicSettings, CategorizationSettings, OpenAiSettings, PlexPlaylistSettings,
+    PreferencesChange, ProviderAvailability, SummarySettings, TaggingSettings, Theme,
 };
 use crate::domain::llm_server::{LlmConnection, OllamaUrl};
 use crate::domain::shared::ValidationError;
@@ -22,6 +22,7 @@ pub struct Preferences {
     pub summaries: SummarySettings,
     pub categorization: CategorizationSettings,
     pub anthropic: AnthropicSettings,
+    pub openai: OpenAiSettings,
     pub tagging: TaggingSettings,
     pub plex_playlists: PlexPlaylistSettings,
 }
@@ -44,6 +45,7 @@ impl Default for Preferences {
             summaries: SummarySettings::default(),
             categorization: CategorizationSettings::default(),
             anthropic: AnthropicSettings::default(),
+            openai: OpenAiSettings::default(),
             tagging: TaggingSettings::default(),
             plex_playlists: PlexPlaylistSettings::default(),
         }
@@ -83,6 +85,7 @@ impl Preferences {
         match self.ai_provider {
             AiProvider::Ollama => self.ollama_url.clone().map(LlmConnection::Ollama),
             AiProvider::Anthropic => Some(LlmConnection::Anthropic),
+            AiProvider::OpenAi => Some(LlmConnection::OpenAi),
         }
     }
 
@@ -98,11 +101,13 @@ impl Preferences {
             || settings != other.summaries
             || self.anthropic.summaries_model != other.anthropic.summaries_model
             || self.anthropic.summaries_effort != other.anthropic.summaries_effort
+            || self.openai.summaries_model != other.openai.summaries_model
+            || self.openai.summaries_effort != other.openai.summaries_effort
     }
 
     /// Whether `other` categorizes differently: another provider, server or
     /// other settings (model, context length as saved, temperature, thinking,
-    /// effective prompt, Anthropic model and effort), not merely
+    /// effective prompt, provider model and effort), not merely
     /// categorization turned on or off.
     pub fn changes_categorization(&self, other: &Self) -> bool {
         let calls = |settings: &CategorizationSettings| CategorizationSettings {
@@ -115,6 +120,8 @@ impl Preferences {
             || calls(&self.categorization) != calls(&other.categorization)
             || self.anthropic.categorization_model != other.anthropic.categorization_model
             || self.anthropic.categorization_effort != other.anthropic.categorization_effort
+            || self.openai.categorization_model != other.openai.categorization_model
+            || self.openai.categorization_effort != other.openai.categorization_effort
     }
 
     /// Whether `other` tags differently: another provider, server, model,
@@ -126,6 +133,8 @@ impl Preferences {
             || self.tagging.context_length != other.tagging.context_length
             || self.anthropic.tagging_model != other.anthropic.tagging_model
             || self.anthropic.tagging_effort != other.anthropic.tagging_effort
+            || self.openai.tagging_model != other.openai.tagging_model
+            || self.openai.tagging_effort != other.openai.tagging_effort
     }
 
     /// Whether `other` lists category playlists in Plex differently.
@@ -134,14 +143,14 @@ impl Preferences {
     }
 
     /// These preferences with `change` applied, as long as the result is
-    /// consistent: AI can't be on Ollama without a URL, and Anthropic can't
-    /// be chosen unless `anthropic_available`.
+    /// consistent: AI can't be on Ollama without a URL, and a hosted provider
+    /// can't be chosen unless it is `available`.
     pub fn apply(
         self,
         change: PreferencesChange,
-        anthropic_available: bool,
+        available: ProviderAvailability,
     ) -> Result<Self, ValidationError> {
-        self.ensure_anthropic_has_key(&change, anthropic_available)?;
+        self.ensure_provider_available(&change, available)?;
         let summaries = SummarySettings {
             enabled: change.summaries_enabled.unwrap_or(self.summaries.enabled),
             model: change.summaries_model.unwrap_or(self.summaries.model),
@@ -181,7 +190,7 @@ impl Preferences {
                 .tagging_context_length
                 .unwrap_or(self.tagging.context_length),
         };
-        Self {
+        let updated = Self {
             categories_enabled: change.categories_enabled.unwrap_or(self.categories_enabled),
             home_show_continue_watching: change
                 .home_show_continue_watching
@@ -224,6 +233,24 @@ impl Preferences {
                     .anthropic_tagging_effort
                     .unwrap_or(self.anthropic.tagging_effort),
             },
+            openai: OpenAiSettings {
+                summaries_model: change
+                    .openai_summaries_model
+                    .or(self.openai.summaries_model),
+                summaries_effort: change
+                    .openai_summaries_effort
+                    .unwrap_or(self.openai.summaries_effort),
+                categorization_model: change
+                    .openai_categorization_model
+                    .or(self.openai.categorization_model),
+                categorization_effort: change
+                    .openai_categorization_effort
+                    .unwrap_or(self.openai.categorization_effort),
+                tagging_model: change.openai_tagging_model.or(self.openai.tagging_model),
+                tagging_effort: change
+                    .openai_tagging_effort
+                    .unwrap_or(self.openai.tagging_effort),
+            },
             plex_playlists: PlexPlaylistSettings {
                 watched: change
                     .plex_playlist_watched
@@ -232,26 +259,63 @@ impl Preferences {
                     .plex_playlist_order
                     .unwrap_or(self.plex_playlists.order),
             },
-        }
-        .ensure_ai_has_url()
+        };
+        updated.ensure_openai_models()?;
+        updated.ensure_ai_has_url()
     }
 
-    /// Without a key, Anthropic can't be picked, nor AI turned on with it.
-    /// Other changes are kept while it stays saved, so a removed key doesn't
+    /// Without its credential (an Anthropic key, an OpenAI-compatible URL), a
+    /// hosted provider can't be picked, nor AI turned on with it. Other
+    /// changes are kept while it stays saved, so a removed credential doesn't
     /// block every save.
-    fn ensure_anthropic_has_key(
+    fn ensure_provider_available(
         &self,
         change: &PreferencesChange,
-        anthropic_available: bool,
+        available: ProviderAvailability,
     ) -> Result<(), ValidationError> {
         let provider = change.ai_provider.unwrap_or(self.ai_provider);
         let starts_using = change.ai_provider.is_some() || change.ai_enabled == Some(true);
-        match (provider, starts_using, anthropic_available) {
-            (AiProvider::Anthropic, true, false) => Err(ValidationError(
+        if !starts_using {
+            return Ok(());
+        }
+        match provider {
+            AiProvider::Anthropic if !available.anthropic => Err(ValidationError(
                 "Set YARRTUBE_ANTHROPIC_API_KEY to use Anthropic".to_string(),
             )),
-            _ => Ok(()),
+            AiProvider::OpenAi if !available.openai => Err(ValidationError(
+                "Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server".to_string(),
+            )),
+            AiProvider::Ollama | AiProvider::Anthropic | AiProvider::OpenAi => Ok(()),
         }
+    }
+
+    /// With AI on OpenAI-compatible, every feature that can run needs a model:
+    /// there is no default, ids depend on the server.
+    fn ensure_openai_models(&self) -> Result<(), ValidationError> {
+        if !self.ai_enabled || self.ai_provider != AiProvider::OpenAi {
+            return Ok(());
+        }
+        let missing = [
+            (
+                self.summaries_available() && self.openai.summaries_model.is_none(),
+                "summaries",
+            ),
+            (
+                self.categorization_available() && self.openai.categorization_model.is_none(),
+                "categorization",
+            ),
+            (
+                self.tagging_available() && self.openai.tagging_model.is_none(),
+                "tagging",
+            ),
+        ]
+        .into_iter()
+        .find_map(|(missing, feature)| missing.then_some(feature));
+        missing.map_or(Ok(()), |feature| {
+            Err(ValidationError(format!(
+                "Pick an OpenAI-compatible model for {feature}"
+            )))
+        })
     }
 
     fn ensure_ai_has_url(self) -> Result<Self, ValidationError> {

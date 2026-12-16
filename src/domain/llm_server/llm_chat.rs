@@ -17,7 +17,7 @@ pub struct LlmChat {
     pub temperature: f64,
     /// Ollama only.
     pub thinking: bool,
-    /// Anthropic only.
+    /// Anthropic and OpenAI-compatible only.
     pub effort: Effort,
     pub max_output_tokens: u32,
     /// The JSON schema the answer must follow; `None` for free text.

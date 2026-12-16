@@ -393,9 +393,9 @@ export interface CreatedCategory {
 }
 
 /** The provider every AI feature runs on. */
-export type AiProvider = 'ollama' | 'anthropic'
+export type AiProvider = 'ollama' | 'anthropic' | 'openai'
 
-/** How much an Anthropic model reasons before answering. */
+/** How much an Anthropic or OpenAI-compatible model reasons before answering. */
 export type Effort = 'low' | 'medium' | 'high'
 
 /** Response of `GET`/`PATCH /api/preferences`: every preference. */
@@ -441,6 +441,14 @@ export interface Preferences {
   anthropic_summaries_effort: Effort
   anthropic_categorization_model: string
   anthropic_categorization_effort: Effort
+  /** Read-only: whether the daemon has an OpenAI-compatible server URL. */
+  openai_available: boolean
+  openai_summaries_model: string | null
+  openai_summaries_effort: Effort
+  openai_categorization_model: string | null
+  openai_categorization_effort: Effort
+  openai_tagging_model: string | null
+  openai_tagging_effort: Effort
   plex_playlist_watched: PlexPlaylistWatched
   plex_playlist_order: PlexPlaylistOrder
 }
@@ -495,6 +503,7 @@ export type PreferencesPatch = Partial<
     | 'categorization_prompt'
     | 'categorization_prompt_is_default'
     | 'anthropic_available'
+    | 'openai_available'
   >
 > & {
   ollama_url?: string
@@ -528,6 +537,18 @@ export interface AnthropicModel {
   display_name: string
   /** The most input tokens it takes. */
   context_window: number
+}
+
+/** Response of `GET /api/llm/openai`: an OpenAI-compatible server's models. */
+export interface OpenAiServer {
+  models: OpenAiModel[]
+}
+
+export interface OpenAiModel {
+  /** The model id, e.g. `deepseek-v4.1-flash`. */
+  name: string
+  /** The most input tokens it takes, when the server lists it. */
+  context_window: number | null
 }
 
 /** Where a video's membership of a category comes from. */

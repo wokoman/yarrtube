@@ -10,6 +10,7 @@ import {
   aVideo,
   anAnthropicServer,
   anOllamaServer,
+  anOpenAiServer,
   mockApi,
   renderWithProviders,
 } from '@/test/helpers'
@@ -23,7 +24,7 @@ describe('AiSettingsView', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI')
     expect(
       screen.getByText(
-        'Summaries, automatic categorization and mood tagging, run on a local Ollama server or on Anthropic.',
+        'Summaries, automatic categorization and mood tagging, run on a local Ollama server, on Anthropic or on an OpenAI-compatible server.',
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'AI guide' })).toHaveAttribute(
@@ -112,6 +113,152 @@ describe('AiSettingsView', () => {
     expect(screen.getByRole('radio', { name: 'Anthropic' })).toHaveAccessibleDescription(
       'Claude models in the cloud. Fast and accurate, billed per token to your API key.',
     )
+  })
+
+it('offers OpenAI-compatible only when a URL is set', async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({ anthropic_available: true, openai_available: false }),
+    })
+    const absent = renderWithProviders(<AiSettingsView />)
+
+    expect(await screen.findByRole('radio', { name: 'Ollama' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'OpenAI-compatible' })).not.toBeInTheDocument()
+    absent.unmount()
+
+    mockApi({
+      'GET /api/preferences': aPreferences({ openai_available: true }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const openAi = await screen.findByRole('radio', { name: 'OpenAI-compatible' })
+    expect(openAi).toHaveAccessibleDescription(
+      'Any server with an OpenAI-compatible API: OpenRouter, vLLM, LM Studio, LiteLLM.',
+    )
+    expect(screen.queryByRole('radio', { name: 'Anthropic' })).not.toBeInTheDocument()
+  })
+
+  it('saves ai_provider and the picked models when switching to OpenAI-compatible', async () => {
+    const saved = aiOn()
+    const fetchMock = mockApi({
+      'GET /api/preferences': { ...saved, openai_available: true },
+      'GET /api/llm/ollama?url=http%3A%2F%2Fmac.local%3A11434': anOllamaServer(),
+      'GET /api/llm/openai': anOpenAiServer(),
+      'PATCH /api/preferences': {
+        ...saved,
+        ai_provider: 'openai',
+        openai_summaries_model: 'deepseek-v4.1-flash',
+        openai_tagging_model: 'glm-5.3-flash',
+      },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'OpenAI-compatible' }))
+    expect(screen.queryByRole('textbox', { name: 'Ollama URL' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Test connection' }))
+    await screen.findByText('Connected to the OpenAI-compatible server, 2 models')
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Model' }),
+      'deepseek-v4.1-flash',
+    )
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Tagging model' }),
+      'glm-5.3-flash',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([
+      {
+        ai_provider: 'openai',
+        openai_summaries_model: 'deepseek-v4.1-flash',
+        openai_tagging_model: 'glm-5.3-flash',
+      },
+    ])
+  })
+
+  it('lists OpenAI-compatible models with a Pick a model placeholder and marks a retired one (not available)', async () => {
+    mockApi({
+      'GET /api/preferences': onOpenAi({
+        openai_summaries_model: 'deepseek-v4-flash',
+      }),
+      'GET /api/llm/openai': anOpenAiServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const summaries = await screen.findByRole('combobox', { name: 'Model' })
+    expect(optionTexts(summaries)).toEqual([
+      'deepseek-v4.1-flash',
+      'glm-5.3-flash',
+      'deepseek-v4-flash (not available)',
+    ])
+    expect(summaries).toHaveValue('deepseek-v4-flash')
+    expect(optionTexts(screen.getByRole('combobox', { name: 'Categorization model' }))).toEqual([
+      'Pick a model',
+      'deepseek-v4.1-flash',
+      'glm-5.3-flash',
+    ])
+    expect(optionTexts(screen.getByRole('combobox', { name: 'Tagging model' }))).toEqual([
+      'Pick a model',
+      'deepseek-v4.1-flash',
+      'glm-5.3-flash',
+    ])
+  })
+
+  it('shows "Connected to the OpenAI-compatible server, <n> models" after testing the connection', async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({ openai_available: true }),
+      'GET /api/llm/openai': anOpenAiServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'OpenAI-compatible' }))
+    await user.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    expect(
+      await screen.findByText('Connected to the OpenAI-compatible server, 2 models'),
+    ).toBeInTheDocument()
+  })
+
+  it('saves only the changed OpenAI-compatible effort', async () => {
+    const saved = onOpenAi({ categorization_enabled: true })
+    const fetchMock = mockApi({
+      'GET /api/preferences': saved,
+      'GET /api/llm/openai': anOpenAiServer(),
+      'PATCH /api/preferences': { ...saved, openai_categorization_effort: 'high' },
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    const effort = await screen.findByRole('radiogroup', { name: 'Categorization effort' })
+    await user.click(within(effort).getByRole('radio', { name: 'High' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(patchBodies(fetchMock)).toEqual([{ openai_categorization_effort: 'high' }])
+  })
+
+  it("says the URL isn't set when OpenAI-compatible is saved without one", async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({
+        ai_provider: 'openai',
+        openai_available: false,
+      }),
+    })
+    renderWithProviders(<AiSettingsView />)
+
+    const section = within(await screen.findByRole('group', { name: 'Provider' }))
+    expect(
+      section.getByText(
+        'The OpenAI-compatible server needs a URL. Set YARRTUBE_OPENAI_API_URL and restart yarrtube.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(section.getByRole('radiogroup', { name: 'Provider' }))
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('value')),
+    ).toEqual(['ollama'])
   })
 
   it('hides the provider choice without an Anthropic key', async () => {
@@ -206,6 +353,23 @@ describe('AiSettingsView', () => {
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ])
+  })
+
+  it('clears the connection result when switching provider', async () => {
+    mockApi({
+      'GET /api/preferences': aPreferences({ anthropic_available: true, openai_available: true }),
+      'GET /api/llm/anthropic': anAnthropicServer(),
+    })
+    renderWithProviders(<AiSettingsView />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('radio', { name: 'Anthropic' }))
+    await user.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText('Connected to Anthropic, 2 models')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'OpenAI-compatible' }))
+
+    expect(screen.queryByText('Connected to Anthropic, 2 models')).not.toBeInTheDocument()
   })
 
   it('names the missing Anthropic key and the restart', async () => {
@@ -1062,6 +1226,19 @@ function aiOn() {
     ai_enabled: true,
     ollama_url: 'http://mac.local:11434',
     summaries_enabled: true,
+  })
+}
+
+
+/** AI with summaries and categorization on, running on OpenAI-compatible. */
+function onOpenAi(overrides: Partial<Preferences> = {}): Preferences {
+  return aPreferences({
+    ai_enabled: true,
+    ai_provider: 'openai',
+    openai_available: true,
+    summaries_enabled: true,
+    categorization_enabled: true,
+    ...overrides,
   })
 }
 

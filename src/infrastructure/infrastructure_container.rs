@@ -1,3 +1,4 @@
+use crate::domain::preferences::ProviderAvailability;
 use crate::infrastructure::client::ytdlp_updater::{RealYtdlpUpdater, YtdlpUpdater};
 use crate::infrastructure::repositories::anthropic_llm_server_repository::{
     AnthropicConfig, AnthropicLlmServerRepository,
@@ -18,6 +19,9 @@ use crate::infrastructure::repositories::llm_server_repository::{
     LlmServerRepository, RoutingLlmServerRepository,
 };
 use crate::infrastructure::repositories::ollama_llm_server_repository::OllamaLlmServerRepository;
+use crate::infrastructure::repositories::openai_llm_server_repository::{
+    OpenAiConfig, OpenAiLlmServerRepository,
+};
 use crate::infrastructure::repositories::sqlite_category_playlist_repository::{
     CategoryPlaylistRepository, SqliteCategoryPlaylistRepository,
 };
@@ -137,6 +141,8 @@ pub struct InfrastructureSettings {
     pub ytdlp_path: PathBuf,
     /// `None` without an Anthropic key: Anthropic is unavailable.
     pub anthropic: Option<AnthropicConfig>,
+    /// `None` without `YARRTUBE_OPENAI_API_URL`: the server is unavailable.
+    pub openai: Option<OpenAiConfig>,
 }
 
 /// One production instance of every port implementation, shared by every
@@ -167,8 +173,9 @@ pub struct InfrastructureContainer {
     pub category_playlist_repository: Arc<dyn CategoryPlaylistRepository>,
     pub preferences_repository: Arc<dyn PreferencesRepository>,
     pub llm_server_repository: Arc<dyn LlmServerRepository>,
-    /// Whether the daemon has an Anthropic key.
-    pub anthropic_available: bool,
+    /// Which providers the environment configures: an Anthropic key, an
+    /// OpenAI-compatible URL.
+    pub available: ProviderAvailability,
     pub task_repository: Arc<dyn TaskRepository>,
     pub event_publisher: Arc<dyn EventPublisher>,
     pub event_repository: Arc<dyn EventRepository>,
@@ -238,10 +245,14 @@ impl InfrastructureContainer {
                 db.clone(),
             )),
             preferences_repository: Arc::new(SqlitePreferencesRepository::new(db.clone())),
-            anthropic_available: settings.anthropic.is_some(),
+            available: ProviderAvailability {
+                anthropic: settings.anthropic.is_some(),
+                openai: settings.openai.is_some(),
+            },
             llm_server_repository: Arc::new(RoutingLlmServerRepository::new(
                 OllamaLlmServerRepository::new(),
                 settings.anthropic.map(AnthropicLlmServerRepository::new),
+                settings.openai.map(OpenAiLlmServerRepository::new),
             )),
             task_repository: Arc::new(SqliteTaskRepository::new(db.clone(), clock.clone())),
             event_publisher: Arc::new(SqliteEventPublisher::new(db.clone(), clock.clone())),

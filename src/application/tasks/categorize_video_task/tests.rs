@@ -11,7 +11,8 @@ use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::SummaryModel;
 use crate::domain::preferences::{
     AiProvider, AnthropicSettings, CategorizationModel, CategorizationPrompt,
-    CategorizationSettings, ContextLength, Preferences, SummarySettings, Temperature,
+    CategorizationSettings, ContextLength, OpenAiSettings, Preferences, SummarySettings,
+    Temperature,
 };
 use crate::domain::services::{CategorizationResetter, VideoCategoryAssigner, VideoOwnerFinder};
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -2439,6 +2440,35 @@ fn it_should_count_an_own_call_limit_stop_as_a_failed_attempt_on_anthropic() {
 }
 
 #[test]
+fn it_should_fall_back_per_category_without_dropping_thinking_on_openai() {
+    let db = TestDatabase::new();
+    let video = summarized_video();
+    seed(
+        &db,
+        &video,
+        &[&prompted_category("AI news"), &prompted_category("Tech")],
+    );
+    SqlitePreferencesRepository::new(db.database())
+        .save(&openai_categorization_on())
+        .unwrap();
+    let llm = openai_replying(vec![
+        stopped_at_the_limit(),
+        reply(&answers(&[("AI news", NO)])),
+        reply(&answers(&[("Tech", YES)])),
+    ]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        asked_categories(&llm),
+        vec![vec!["AI news", "Tech"], vec!["AI news"], vec!["Tech"]]
+    );
+    assert_eq!(thinking_asked(&llm), vec![false, false, false]);
+}
+
+#[test]
 fn it_should_wait_when_anthropic_is_unavailable_for_categorization() {
     let db = TestDatabase::new();
     let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
@@ -2480,6 +2510,79 @@ fn it_should_wait_when_anthropic_is_unavailable_for_categorization() {
 }
 
 #[test]
+fn it_should_wait_when_openai_is_unavailable_for_categorization() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = Video {
+        categorization: StepState {
+            status: StepStatus::Retrying,
+            attempts: RetryAttempts {
+                failed: 3,
+                last_failed_at: Some(fixed_timestamp()),
+            },
+        },
+        ..summarized_video()
+    };
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    SqlitePreferencesRepository::new(db.database())
+        .save(&openai_categorization_on())
+        .unwrap();
+    let llm = Arc::new(FakeLlmServerRepository::unreachable());
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "the LLM provider is unavailable: connection refused".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        vec![]
+    );
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
+fn it_should_wait_when_no_openai_categorization_model_is_saved() {
+    let db = TestDatabase::new();
+    let video_repository = SqliteVideoRepository::new(db.database());
+    let video = summarized_video();
+    seed(&db, &video, &[&prompted_category("Tech")]);
+    let preferences = openai_categorization_on();
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            openai: OpenAiSettings {
+                categorization_model: None,
+                ..preferences.openai.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let llm = openai_replying(vec![]);
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: later() + chrono::Duration::hours(6),
+            reason: "no OpenAI-compatible categorization model is saved".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(video_repository.find(&video.id).unwrap(), Some(video));
+}
+
+#[test]
 fn it_should_wait_when_the_anthropic_categorization_model_isnt_listed() {
     let db = TestDatabase::new();
     let video_repository = SqliteVideoRepository::new(db.database());
@@ -2512,6 +2615,65 @@ fn it_should_wait_when_the_anthropic_categorization_model_isnt_listed() {
 }
 
 /// The run's summary lines among captured lines.
+#[test]
+fn it_should_categorize_with_the_openai_model_effort_and_schema() {
+    let db = TestDatabase::new();
+    let verdict_repository = SqliteVideoCategoryVerdictRepository::new(db.database());
+    let names = NINE_CATEGORIES;
+    let llm = openai_replying(vec![reply(&answers(&names.map(|name| (name, NO))))]);
+    let video = summarized_video();
+    let categories = names.map(prompted_category);
+    seed(&db, &video, &categories.each_ref());
+    let preferences = openai_categorization_on();
+    SqlitePreferencesRepository::new(db.database())
+        .save(&Preferences {
+            openai: OpenAiSettings {
+                categorization_effort: Effort::High,
+                ..preferences.openai.clone()
+            },
+            ..preferences
+        })
+        .unwrap();
+    let task = categorize_video_task(&db, llm.clone());
+
+    let result = run(&task, &video);
+
+    assert_eq!(result, Ok(TaskOutcome::Done));
+    assert_eq!(
+        llm.chats()
+            .iter()
+            .map(|chat| (
+                chat.model.as_str(),
+                chat.effort,
+                chat.context_length,
+                chat.max_output_tokens,
+                chat.thinking,
+                chat.format
+                    .as_ref()
+                    .map(|schema| schema["required"].clone()),
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            "deepseek-v4.1-flash",
+            Effort::High,
+            131_072,
+            12285,
+            false,
+            Some(serde_json::json!(names)),
+        )]
+    );
+    assert_eq!(llm.connections(), vec![LlmConnection::OpenAi]);
+    assert_eq!(
+        verdict_repository
+            .find_many(std::slice::from_ref(&video.id))
+            .unwrap(),
+        by_category(categories.each_ref().map(|category| VideoCategoryVerdict {
+            model: Some("deepseek-v4.1-flash".to_string()),
+            ..ai_verdict(&video, category, Verdict::No, "A chess game.")
+        }))
+    );
+}
+
 fn summary_lines(lines: &[String]) -> Vec<String> {
     lines
         .iter()
@@ -2891,6 +3053,37 @@ fn anthropic_categorization_on() -> Preferences {
         ollama_url: None,
         ..categorization_on()
     }
+}
+
+/// AI and categorization on, with OpenAI-compatible and no Ollama URL.
+fn openai_categorization_on() -> Preferences {
+    Preferences {
+        ai_provider: AiProvider::OpenAi,
+        ollama_url: None,
+        openai: OpenAiSettings {
+            categorization_model: Some(CategorizationModel::new("deepseek-v4.1-flash").unwrap()),
+            ..OpenAiSettings::default()
+        },
+        ..categorization_on()
+    }
+}
+
+/// The OpenAI-compatible server listing `deepseek-v4.1-flash`, answering
+/// `chat` with `replies`.
+fn openai_replying(replies: Vec<anyhow::Result<LlmReply>>) -> Arc<FakeLlmServerRepository> {
+    Arc::new(
+        FakeLlmServerRepository::new(LlmServer {
+            version: None,
+            models: vec![LlmModel {
+                name: "deepseek-v4.1-flash".to_string(),
+                display_name: None,
+                size_bytes: None,
+                thinking: false,
+                context_window: Some(163_840),
+            }],
+        })
+        .with_replies(replies),
+    )
 }
 
 /// Anthropic listing `claude-haiku-5-5`, answering `chat` with `replies`.

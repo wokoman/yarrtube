@@ -1,11 +1,13 @@
 use super::*;
 use crate::domain::channel::{Channel, ChannelHandle, VideoLimit};
 use crate::domain::channel_video::ChannelVideo;
-use crate::domain::llm_server::{Effort, LlmChat, LlmModel, LlmReply, LlmServer, OllamaUrl};
+use crate::domain::llm_server::{
+    Effort, LlmChat, LlmConnection, LlmModel, LlmReply, LlmServer, OllamaUrl,
+};
 use crate::domain::playlist::PlaylistPath;
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, ContextLength, Preferences, SummaryModel, TaggingModel,
-    TaggingSettings,
+    AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
+    TaggingModel, TaggingSettings,
 };
 use crate::domain::services::VideoOwnerFinder;
 use crate::domain::shared::{Quality, ReconcileInterval};
@@ -221,6 +223,36 @@ fn it_should_send_the_saved_anthropic_tagging_settings() {
 }
 
 #[test]
+fn it_should_tag_with_the_openai_model_and_effort() {
+    let db = TestDatabase::new();
+    let video = video();
+    seed(&db, &video);
+    save(
+        &db,
+        Preferences {
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings {
+                tagging_model: Some(TaggingModel::new("glm-5.3-flash").unwrap()),
+                tagging_effort: Effort::Medium,
+                ..OpenAiSettings::default()
+            },
+            ..ai_on()
+        },
+    );
+    let llm = llm(vec![reply(CHESS)]);
+
+    run(&task(&db, llm.clone()), &video).unwrap();
+
+    let chat = sent(&llm);
+    assert_eq!(
+        (chat.model.as_str(), chat.effort),
+        ("glm-5.3-flash", Effort::Medium)
+    );
+    assert_eq!(llm.connections(), vec![LlmConnection::OpenAi]);
+    assert_eq!(tags(&db)[0].model, "glm-5.3-flash");
+}
+
+#[test]
 fn it_should_send_an_answer_schema_without_array_bounds() {
     let db = TestDatabase::new();
     let video = video();
@@ -424,6 +456,35 @@ fn it_should_skip_if_the_video_is_already_tagged() {
     assert_eq!(result, Ok(TaskOutcome::Done));
     assert_eq!(llm.chats(), vec![]);
     assert_eq!(tags(&db), vec![]);
+}
+
+#[test]
+fn it_should_wait_when_no_openai_tagging_model_is_saved() {
+    let db = TestDatabase::new();
+    let video = video();
+    seed(&db, &video);
+    save(
+        &db,
+        Preferences {
+            ai_provider: AiProvider::OpenAi,
+            openai: OpenAiSettings::default(),
+            ..ai_on()
+        },
+    );
+    let llm = llm(vec![reply(CHESS)]);
+
+    let result = run(&task(&db, llm.clone()), &video);
+
+    assert_eq!(
+        result,
+        Ok(TaskOutcome::RunAgainAt {
+            run_at: now() + Duration::hours(6),
+            reason: "no OpenAI-compatible tagging model is saved".to_string(),
+        })
+    );
+    assert_eq!(llm.chats(), vec![]);
+    assert_eq!(tags(&db), vec![]);
+    assert_eq!(tagging(&db, &video), StepState::pending());
 }
 
 #[test]
@@ -662,9 +723,14 @@ fn llm(replies: Vec<anyhow::Result<LlmReply>>) -> Arc<FakeLlmServerRepository> {
     };
     let server = LlmServer {
         version: None,
-        models: ["qwen3:4b", "gemma3:4b", "claude-sonnet-5-5"]
-            .map(model)
-            .to_vec(),
+        models: [
+            "qwen3:4b",
+            "gemma3:4b",
+            "claude-sonnet-5-5",
+            "glm-5.3-flash",
+        ]
+        .map(model)
+        .to_vec(),
     };
     Arc::new(FakeLlmServerRepository::new(server).with_replies(replies))
 }

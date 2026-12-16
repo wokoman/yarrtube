@@ -103,6 +103,8 @@ Environment variables read by Yarrtube are listed below. Every variable except `
 | `YARRTUBE_PLEX_TOKEN`                 | —                     | Plex authentication token (`X-Plex-Token`)                                                                                                                                                                    |
 | `YARRTUBE_PLEX_VIDEOS_PATH`           | —                     | Where the Plex server sees yarrtube's videos root (`YARRTUBE_VIDEOS_PATH`), e.g. the host path `/volume1/data/media/yarrtube` mounted at `/videos`. Plex is asked to scan a show's folder after each download |
 | `YARRTUBE_ANTHROPIC_API_KEY`          | —                     | Anthropic API key. When set, **Settings → AI** offers Anthropic as the provider for summaries and categorization, billed to this key; see [doc/AI.md](AI.md). Never stored, returned or logged |
+| `YARRTUBE_OPENAI_API_URL`             | —                     | Base URL (including `/v1`) of any OpenAI-compatible server, e.g. `https://openrouter.ai/api/v1`. When set, **Settings → AI** offers it as a provider; see [doc/AI.md](AI.md). A trailing slash is ignored |
+| `YARRTUBE_OPENAI_API_KEY`             | —                     | Optional API key for the OpenAI-compatible server, sent as a bearer token. Without it no `Authorization` header is sent. Never stored, returned or logged |
 
 How often each channel and playlist is checked for new videos is not an
 environment variable: it is set per source in the web UI ("Check for new

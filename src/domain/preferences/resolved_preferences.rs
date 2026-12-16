@@ -1,4 +1,4 @@
-use super::{ContextLength, Preferences};
+use super::{ContextLength, Preferences, ProviderAvailability};
 use crate::domain::category::Category;
 
 /// The preferences as read, with what the categorization context length is
@@ -7,18 +7,19 @@ use crate::domain::category::Category;
 pub struct ResolvedPreferences {
     pub preferences: Preferences,
     pub categorization_context_length: ContextLength,
-    /// Whether the daemon has an Anthropic key.
-    pub anthropic_available: bool,
+    /// Which providers the environment configures: an Anthropic key, an
+    /// OpenAI-compatible URL.
+    pub available: ProviderAvailability,
 }
 
 impl ResolvedPreferences {
     /// `preferences` with the categorization context length Auto sizes from
     /// the categories with an AI prompt among `categories`, read alongside
-    /// whether Anthropic is available.
+    /// which providers are available.
     pub fn new(
         preferences: Preferences,
         categories: &[Category],
-        anthropic_available: bool,
+        available: ProviderAvailability,
     ) -> Self {
         let prompted = categories
             .iter()
@@ -29,7 +30,7 @@ impl ResolvedPreferences {
                 .categorization
                 .effective_context_length(prompted),
             preferences,
-            anthropic_available,
+            available,
         }
     }
 }

@@ -43,6 +43,15 @@ pub struct PreferencesChange {
     pub tagging_context_length: Option<ContextLength>,
     pub anthropic_tagging_model: Option<TaggingModel>,
     pub anthropic_tagging_effort: Option<Effort>,
+    /// A saved model can't be unset: picking another model is how it changes.
+    pub openai_summaries_model: Option<SummaryModel>,
+    pub openai_summaries_effort: Option<Effort>,
+    /// A saved model can't be unset: picking another model is how it changes.
+    pub openai_categorization_model: Option<CategorizationModel>,
+    pub openai_categorization_effort: Option<Effort>,
+    /// A saved model can't be unset: picking another model is how it changes.
+    pub openai_tagging_model: Option<TaggingModel>,
+    pub openai_tagging_effort: Option<Effort>,
     pub plex_playlist_watched: Option<PlaylistWatched>,
     pub plex_playlist_order: Option<PlaylistOrder>,
 }

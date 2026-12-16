@@ -3,8 +3,8 @@ use crate::domain::llm_server::{
     Effort, LlmChat, LlmConnection, LlmModel, LlmServerUnreachable, MIN_CHAT_TIMEOUT,
 };
 use crate::domain::preferences::{
-    AiProvider, AnthropicSettings, ContextLength, Preferences, SummaryModel, SummaryPrompt,
-    SummarySettings,
+    AiProvider, AnthropicSettings, ContextLength, OpenAiSettings, Preferences, SummaryModel,
+    SummaryPrompt, SummarySettings,
 };
 use crate::domain::services::{
     VideoOwnerFinder, VideoOwnerFinderApi, VideoUpdater, VideoUpdaterApi,
@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tracing::{error, info, warn};
 
-const ANTHROPIC_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
+const HOSTED_SUMMARY_MAX_OUTPUT_TOKENS: u32 = 16_000;
 
 /// What every call of one generation shares.
 struct SummaryJob {
@@ -49,7 +49,7 @@ struct SummaryCall {
     temperature: f64,
     /// Ollama only.
     thinking: bool,
-    /// Anthropic only.
+    /// Anthropic and OpenAI-compatible only.
     effort: Effort,
 }
 
@@ -73,7 +73,20 @@ impl SummaryCall {
         Self {
             model: settings.summaries_model.clone(),
             context_length: ContextLength::of_window(listed.context_window),
-            max_output_tokens: ANTHROPIC_SUMMARY_MAX_OUTPUT_TOKENS,
+            max_output_tokens: HOSTED_SUMMARY_MAX_OUTPUT_TOKENS,
+            temperature: 0.0,
+            thinking: false,
+            effort: settings.summaries_effort,
+        }
+    }
+
+    /// The saved OpenAI-compatible settings, for the model as the server
+    /// listed it.
+    fn openai(model: &SummaryModel, settings: &OpenAiSettings, listed: &LlmModel) -> Self {
+        Self {
+            model: model.clone(),
+            context_length: ContextLength::of_window(listed.context_window),
+            max_output_tokens: HOSTED_SUMMARY_MAX_OUTPUT_TOKENS,
             temperature: 0.0,
             thinking: false,
             effort: settings.summaries_effort,
@@ -87,8 +100,8 @@ enum Skip {
     NotWanted(&'static str),
     /// It should be, but something outside the video stops it.
     Blocked(anyhow::Error),
-    /// Ollama can't be connected to or hasn't the saved model: wait for it,
-    /// no attempt spent.
+    /// The provider can't be connected to or hasn't the saved model: wait for
+    /// it, no attempt spent.
     Unavailable(anyhow::Error),
     /// The server check connected but failed: a failed attempt.
     Failed(anyhow::Error),
@@ -107,8 +120,8 @@ struct Overrun {
 
 /// Why a generation failed.
 enum Failure {
-    /// Ollama can't be connected to during a call: wait for it, no attempt
-    /// spent.
+    /// The provider can't be connected to during a call: wait for it, no
+    /// attempt spent.
     Unavailable(anyhow::Error),
     /// The server's fault: a later sync can try again.
     Server(anyhow::Error),
@@ -119,7 +132,7 @@ enum Failure {
 }
 
 impl Failure {
-    /// What a failed chat call means: Ollama unavailable, or its fault.
+    /// What a failed chat call means: the provider unavailable, or its fault.
     fn from_chat_error(error: anyhow::Error) -> Self {
         if error.is::<LlmServerUnreachable>() {
             Self::Unavailable(error)
@@ -136,7 +149,7 @@ impl From<anyhow::Error> for Failure {
 }
 
 impl Skip {
-    /// What a failed server check means: Ollama unavailable, or a failed
+    /// What a failed server check means: the provider unavailable, or a failed
     /// attempt.
     fn from_server_error(error: anyhow::Error) -> Self {
         if error.is::<LlmServerUnreachable>() {
@@ -276,6 +289,16 @@ impl VideoSummarizer {
                 let settings = &preferences.anthropic;
                 let listed = self.check_server(connection, &settings.summaries_model)?;
                 Ok(SummaryCall::anthropic(settings, &listed))
+            }
+            AiProvider::OpenAi => {
+                let settings = &preferences.openai;
+                let Some(model) = settings.summaries_model.as_ref() else {
+                    return Err(Skip::Unavailable(anyhow!(
+                        "no OpenAI-compatible summaries model is saved"
+                    )));
+                };
+                let listed = self.check_server(connection, model)?;
+                Ok(SummaryCall::openai(model, settings, &listed))
             }
         }
     }

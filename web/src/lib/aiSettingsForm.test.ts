@@ -118,6 +118,24 @@ describe('changedFields', () => {
     })
   })
 
+  it('does not send a cleared OpenAI-compatible model', () => {
+    const saved = aPreferences({
+      ai_provider: 'openai',
+      openai_summaries_model: 'deepseek-v4.1-flash',
+      openai_categorization_model: 'deepseek-v4.1-flash',
+      openai_tagging_model: 'glm-5.3-flash',
+    })
+
+    expect(
+      changedFields(saved, {
+        ...formFrom(saved),
+        openai_summaries_model: '',
+        openai_categorization_model: '',
+        openai_tagging_model: '',
+      }),
+    ).toEqual({})
+  })
+
   it('marks a number that is not one as NaN', () => {
     const saved = aPreferences()
 

@@ -16,6 +16,7 @@ import {
   fetchChannelVideos,
   fetchHomeVideos,
   fetchAnthropic,
+  fetchOpenAi,
   fetchOllama,
   searchVideos,
   fetchPlaylists,
@@ -55,6 +56,7 @@ import type {
   ChannelPreview,
   HomeVideos,
   AnthropicServer,
+  OpenAiServer,
   OllamaServer,
   VideoSearchResults,
   PlaylistListItem,
@@ -111,6 +113,7 @@ export const queryKeys = {
   homeMetrics: ['home-metrics'] as const,
   ollama: (url: string) => ['ollama', url] as const,
   anthropic: ['anthropic'] as const,
+  openai: ['openai'] as const,
   // Outside the `['playlists']` and `['channels']` prefixes so refetching the
   // library leaves them be.
   playlistPreview: (value: string) => ['playlist-preview', value] as const,
@@ -762,6 +765,35 @@ export function useCheckAnthropic(): () => Promise<AnthropicServer> {
   return useCallback(async () => {
     const server = await fetchAnthropic()
     queryClient.setQueryData(queryKeys.anthropic, server)
+    return server
+  }, [queryClient])
+}
+
+/**
+ * The OpenAI-compatible server's models (none while `enabled` is false),
+ * checked once: a failed check isn't retried, the user tests the connection
+ * again instead.
+ */
+export function useOpenAi(enabled: boolean): UseQueryResult<OpenAiServer, Error> {
+  return useQuery({
+    queryKey: queryKeys.openai,
+    queryFn: fetchOpenAi,
+    enabled,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+}
+
+/**
+ * Returns a function that checks the OpenAI-compatible server now, keeping
+ * the answer as `useOpenAi`'s data.
+ */
+export function useCheckOpenAi(): () => Promise<OpenAiServer> {
+  const queryClient = useQueryClient()
+  return useCallback(async () => {
+    const server = await fetchOpenAi()
+    queryClient.setQueryData(queryKeys.openai, server)
     return server
   }, [queryClient])
 }
