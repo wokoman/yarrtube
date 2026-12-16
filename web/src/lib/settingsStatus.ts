@@ -4,7 +4,14 @@ import type { PlexStatus, Preferences } from '@/api/types'
 export function aiStatus(preferences: Preferences | undefined): string | null {
   if (!preferences) return null
   if (!preferences.ai_enabled) return 'Off'
-  return preferences.ai_provider === 'anthropic' ? 'On · Anthropic' : 'On · Ollama'
+  switch (preferences.ai_provider) {
+    case 'anthropic':
+      return 'On · Anthropic'
+    case 'openai':
+      return 'On · OpenAI-compatible'
+    default:
+      return 'On · Ollama'
+  }
 }
 
 /** The Plex section's status in the Settings nav, or `null` while unknown. */

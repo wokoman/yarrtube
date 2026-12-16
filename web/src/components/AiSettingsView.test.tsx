@@ -24,7 +24,7 @@ describe('AiSettingsView', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI')
     expect(
       screen.getByText(
-        'Summaries, automatic categorization and mood tagging, run on a local Ollama server or on Anthropic.',
+        'Summaries, automatic categorization and mood tagging, run on a local Ollama server, on Anthropic or on an OpenAI-compatible server.',
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'AI guide' })).toHaveAttribute(

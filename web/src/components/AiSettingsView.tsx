@@ -69,8 +69,8 @@ const AI_GUIDE_URL = 'https://github.com/sergigp/yarrtube/blob/main/doc/AI.md'
 
 const AI_DESCRIPTION = (
   <>
-    Summaries, automatic categorization and mood tagging, run on a local Ollama server or on
-    Anthropic.{' '}
+    Summaries, automatic categorization and mood tagging, run on a local Ollama server, on
+    Anthropic or on an OpenAI-compatible server.{' '}
     <a
       href={AI_GUIDE_URL}
       target="_blank"
