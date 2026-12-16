@@ -75,7 +75,7 @@ Each call SHALL send the saved categorization prompt (or the shipped one) as the
 - **THEN** the user message holds the title, the channel name, the length, the chapters, the description, the genre and the YouTube tags, and no summary
 
 ### Requirement: Failed Verdicts Reset
-Saving a change to the AI provider, the Ollama URL or to any categorization setting that changes how the model is called (the Ollama model, context length, temperature and thinking, the Anthropic categorization model and effort, and the prompt) SHALL delete every `failed` verdict; turning categorization or `categorization_without_summary` on or off is not such a change. Saving a different AI prompt for a category SHALL delete that category's `failed` verdicts. The categorization of every video that had a deleted `failed` verdict SHALL be Pending; other videos' categorization SHALL be unchanged. Saving the same values SHALL change nothing. A categorization that started before such a change SHALL NOT store `failed` verdicts after it; when that leaves a category pending, its categorization SHALL be Pending with no failed attempts instead of Failed.
+Saving a change to the AI provider, the Ollama URL or to any categorization setting that changes how the model is called (the Ollama model, context length, temperature and thinking, the Anthropic categorization model and effort, the OpenAI-compatible categorization model and effort, and the prompt) SHALL delete every `failed` verdict; turning categorization or `categorization_without_summary` on or off is not such a change. Saving a different AI prompt for a category SHALL delete that category's `failed` verdicts. The categorization of every video that had a deleted `failed` verdict SHALL be Pending; other videos' categorization SHALL be unchanged. Saving the same values SHALL change nothing. A categorization that started before such a change SHALL NOT store `failed` verdicts after it; when that leaves a category pending, its categorization SHALL be Pending with no failed attempts instead of Failed.
 
 #### Scenario: New model
 - **WHEN** a video has an `failed` verdict for "Tech" and the categorization model is changed
@@ -115,6 +115,10 @@ Saving a change to the AI provider, the Ollama URL or to any categorization sett
 
 #### Scenario: Anthropic effort changed
 - **WHEN** a video has a `failed` verdict for "Tech" and `anthropic_categorization_effort` is changed
+- **THEN** "Tech" is pending for the video again
+
+#### Scenario: OpenAI-compatible effort changed
+- **WHEN** a video has a `failed` verdict for "Tech" and `openai_categorization_effort` is changed
 - **THEN** "Tech" is pending for the video again
 
 ### Requirement: Settings Changes Keep Verdicts

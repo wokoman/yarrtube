@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: What Counts As A Failed Attempt
-A failed attempt SHALL be: for the download, any failure that is not permanently unavailable (see `video-download`), including `yt-dlp` failing to run and the files failing to be placed; for the thumbnail, a fetch that obtains no thumbnail; for subtitles, chapters and the quality check, a failed or inconclusive check (see `late-video-data`); for the summary and the categorization, a rejected call, an unusable answer, an unreadable transcript, or the AI provider answering a server error (for Anthropic, a server fault as `llm-connection` defines it: 429, 5xx or 529; for the decisions engine, a server fault as `llm-connection` defines it, or a rejected decision call or question). A check that conclusively finds data not on YouTube yet, a step skipped because a setting turns it off, the AI provider or decision engine being unavailable (see "Waiting For Ollama"), and a database error SHALL NOT count as failed attempts.
+A failed attempt SHALL be: for the download, any failure that is not permanently unavailable (see `video-download`), including `yt-dlp` failing to run and the files failing to be placed; for the thumbnail, a fetch that obtains no thumbnail; for subtitles, chapters and the quality check, a failed or inconclusive check (see `late-video-data`); for the summary and the categorization, a rejected call, an unusable answer, an unreadable transcript, or the AI provider answering a server error (for Anthropic, a server fault as `llm-connection` defines it: 429, 5xx or 529; for an OpenAI-compatible server, 408, 429, 5xx or an error in a 200; for the decisions engine, a server fault as `llm-connection` defines it, or a rejected decision call or question). A check that conclusively finds data not on YouTube yet, a step skipped because a setting turns it off, the AI provider or decision engine being unavailable (see "Waiting For Ollama"), and a database error SHALL NOT count as failed attempts.
 
 #### Scenario: Ollama down
 - **WHEN** a summary runs while nothing answers at the Ollama URL
@@ -13,6 +13,10 @@ A failed attempt SHALL be: for the download, any failure that is not permanently
 
 #### Scenario: Anthropic overloaded
 - **WHEN** the provider is Anthropic and a summary's call is answered 529
+- **THEN** the summary is Retrying with one more failed attempt and its next attempt is scheduled
+
+#### Scenario: OpenAI-compatible server rate limited
+- **WHEN** the provider is OpenAI-compatible and a summary's call is answered 429
 - **THEN** the summary is Retrying with one more failed attempt and its next attempt is scheduled
 
 #### Scenario: OpenRouter rate limited
@@ -36,7 +40,7 @@ A failed attempt SHALL be: for the download, any failure that is not permanently
 - **THEN** no failed attempt is counted on the video, and the task fails for the task queue to retry and dead-letter it
 
 ### Requirement: Waiting For Ollama
-The AI provider or the decision engine SHALL be unavailable to a summary or categorization run when: with Ollama, it can't be connected to (refused, unknown host, or no connection within 5 seconds), before or during the run, or the saved model isn't among those it lists before the run; with Anthropic, no key is set, the saved model isn't among those it lists before the run, or a call finds it unavailable (see `llm-connection`); with the decisions engine, no OpenRouter key is set, no decision model is saved, the saved decision model isn't among OpenRouter's decision models before the run, or a decision call finds OpenRouter unavailable (see `llm-connection`). The run SHALL then stop, leave the step's status and failed attempts unchanged, and re-queue the step's task 6 hours later, with the reason as its last error, without failing the task. There SHALL be no limit on how many times a step waits.
+The AI provider or the decision engine SHALL be unavailable to a summary or categorization run when: with Ollama, it can't be connected to (refused, unknown host, or no connection within 5 seconds), before or during the run, or the saved model isn't among those it lists before the run; with Anthropic, no key is set, the saved model isn't among those it lists before the run, or a call finds it unavailable (see `llm-connection`); with an OpenAI-compatible server, no URL is set, no model is saved, the saved model isn't among those it lists before the run, or a call finds it unavailable (see `llm-connection`); with the decisions engine, no OpenRouter key is set, no decision model is saved, the saved decision model isn't among OpenRouter's decision models before the run, or a decision call finds OpenRouter unavailable (see `llm-connection`). The run SHALL then stop, leave the step's status and failed attempts unchanged, and re-queue the step's task 6 hours later, with the reason as its last error, without failing the task. There SHALL be no limit on how many times a step waits.
 
 #### Scenario: Pending summary waits
 - **WHEN** a Pending summary runs at 10:00 while nothing answers at the Ollama URL
@@ -81,3 +85,7 @@ The AI provider or the decision engine SHALL be unavailable to a summary or cate
 #### Scenario: Out of credit keeps every attempt
 - **WHEN** the provider is Anthropic, 50 summaries are queued and every call answers that the credit balance is too low
 - **THEN** every summary keeps its status and failed attempts and is re-queued 6 hours later, with the reason as its last error
+
+#### Scenario: OpenAI-compatible server out of credit
+- **WHEN** the provider is OpenAI-compatible and a summary's call is answered 402
+- **THEN** the summary keeps its status and failed attempts and is re-queued 6 hours later, with the reason as its last error

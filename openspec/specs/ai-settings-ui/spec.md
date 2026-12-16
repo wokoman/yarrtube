@@ -159,20 +159,30 @@ The prompt guide SHALL list every variable the summary prompt can use, once each
 - **THEN** every variable the shipped prompt uses is listed once, with a description
 
 ### Requirement: Categorization Section
-The "Categorization" card SHALL have a "Categorization" switch beside its heading, with the description "Suggest categories for new videos from channels and playlists that have categorization on." followed by a "Uses your categories" link to `/settings/general`. The switch SHALL be disabled while "Summaries" is off on the page, saved or not, keeping its value, and the description SHALL then be followed by "Needs summaries.". Categorization counts as on below only while both switches are on. It SHALL also have "Model", disabled while categorization is off. Only while categorization is on, it SHALL show:
-- while Ollama is selected, an "Advanced" disclosure, closed each time the page opens, holding "Context length", "Temperature" and the "Thinking" switch;
-- while Anthropic is selected, "Effort" directly in the card;
-- for both providers, the "Prompt" disclosure.
+The "Categorization" card SHALL have a "Categorization" switch beside its heading, with the description "Suggest categories for new videos from channels and playlists that have categorization on." followed by a "Uses your categories" link to `/settings/general`. The switch SHALL be disabled while "Summaries" is off on the page, saved or not, keeping its value, and the description SHALL then be followed by "Needs summaries.". Categorization counts as on below only while both switches are on. Only while categorization is on, it SHALL show:
+- a "Categorize videos without subtitles" switch, with the description "Videos without subtitles get no summary. Judge them from the title, description and tags instead." as its help;
+- the engine choice described in "Categorization Engine Choice";
+- while the chat engine is selected: "Model", disabled while categorization is off, and, while Ollama is selected, an "Advanced" disclosure, closed each time the page opens, holding "Context length", "Temperature" and the "Thinking" switch, and while Anthropic is selected, "Effort" directly in the card;
+- while the decisions engine is selected: "Model" as "Decision Model Picker" describes, and "Threshold" as "Decision Threshold Field" describes;
+- for every engine, the "Prompt" disclosure.
 
-All of it SHALL be filled with the saved preferences. The whole card SHALL be disabled while "AI features" is off, and SHALL NOT show while `categories_enabled` is off. Changes SHALL be saved with the rest of the page from the save bar, sending only the changed fields.
+All of it SHALL be filled with the saved preferences. The whole card SHALL be disabled while "AI features" is off, and SHALL NOT show while `categories_enabled` is off. Changes SHALL be saved with the rest of the page from the save bar, sending only the changed fields; the save bar SHALL name a changed "Categorize videos without subtitles" switch "Categorize videos without subtitles".
 
 #### Scenario: Fresh install
 - **WHEN** a user opens `/ai` and nothing has been saved
-- **THEN** the "Categorization" switch is off and disabled, "Model" shows `qwen3:4b` disabled, and neither "Advanced" nor "Prompt" is shown in the card
+- **THEN** the "Categorization" switch is off and disabled, and neither "Categorize videos without subtitles", "Model", "Advanced", "Threshold" nor "Prompt" is shown in the card
 
 #### Scenario: Categorization turned on
 - **WHEN** a user turns "AI features" on, then "Summaries" and "Categorization" on, with Ollama selected and no category with an AI prompt
-- **THEN** "Model" shows `qwen3:4b` and "Advanced" is closed; opening it shows "Auto context length" on with `4096`, `0` and thinking on, and opening "Prompt" shows the shipped prompt, all editable
+- **THEN** the engine choice shows "Chat model" selected, "Model" shows `qwen3:4b`, "Categorize videos without subtitles" is off, and "Advanced" is closed; opening it shows "Auto context length" on with `4096`, `0` and thinking on, and opening "Prompt" shows the shipped prompt, all editable
+
+#### Scenario: Categorize without subtitles turned on
+- **WHEN** AI, summaries and categorization are on and a user turns "Categorize videos without subtitles" on and activates "Save changes"
+- **THEN** the bar named "Categorize videos without subtitles" and a `PATCH /api/preferences` with only `categorization_without_summary` `true` is sent
+
+#### Scenario: Categorize without subtitles shown for either provider
+- **WHEN** Anthropic is selected and summaries and categorization are on
+- **THEN** the card shows "Categorize videos without subtitles", "Effort" and the "Prompt" disclosure, and no "Advanced", context length, temperature or thinking
 
 #### Scenario: Summaries off
 - **WHEN** AI is on, summaries are off and a user opens `/ai`
@@ -180,7 +190,7 @@ All of it SHALL be filled with the saved preferences. The whole card SHALL be di
 
 #### Scenario: Turning summaries off on the page
 - **WHEN** AI, summaries and categorization are saved on and a user turns "Summaries" off without saving
-- **THEN** the "Categorization" switch stays on but is disabled, the card reads "Needs summaries.", "Model" is disabled and neither "Advanced" nor "Prompt" is shown
+- **THEN** the "Categorization" switch stays on but is disabled, the card reads "Needs summaries.", "Model" is disabled and neither "Categorize videos without subtitles", "Advanced" nor "Prompt" is shown
 
 #### Scenario: Saving with summaries off
 - **WHEN** AI, summaries and categorization are saved on, and a user turns "Summaries" off and activates "Save changes"
@@ -203,8 +213,12 @@ All of it SHALL be filled with the saved preferences. The whole card SHALL be di
 - **THEN** the "Categorization" card is not shown
 
 #### Scenario: Anthropic categorization settings
-- **WHEN** Anthropic is selected and summaries and categorization are on
+- **WHEN** Anthropic is selected, the chat engine is selected and summaries and categorization are on
 - **THEN** the card shows "Effort" and the "Prompt" disclosure, and no "Advanced", context length, temperature or thinking
+
+#### Scenario: Decision engine categorization settings
+- **WHEN** a key is set, the decisions engine is selected and summaries and categorization are on
+- **THEN** the card shows "Model", "Threshold" and the "Prompt" disclosure, and no "Advanced", context length, temperature, thinking, effort or provider "Model"
 
 ### Requirement: Categorization Prompt Editor
 The categorization "Prompt" SHALL be a disclosure whose header reads "Prompt · default" or "Prompt · edited", as for summaries. Opened, it SHALL show a multi-line text field with the whole prompt, sent to the model before each category's own prompt. A "Reset to default" button, shown only for a saved prompt, SHALL save `categorization_prompt` as `null` and show the shipped prompt. There is no prompt guide, since the prompt has no sections or variables.
@@ -245,14 +259,15 @@ The categorization "Context length" SHALL have a switch labelled "Auto" (accessi
 - **THEN** no save bar shows and no `categorization_context_length` would be sent
 
 ### Requirement: Provider Choice
-While `anthropic_available` is `true`, the "Provider" card SHALL offer two option cards, set to the saved `ai_provider`:
+While `anthropic_available` or `openai_available` is `true`, the "Provider" card SHALL offer an option card per available provider, set to the saved `ai_provider`:
 - "Ollama", described "Runs on your own hardware. Free, private, slower on small machines."
-- "Anthropic", described "Claude models in the cloud. Fast and accurate, billed per token to your API key."
+- "Anthropic", while `anthropic_available`, described "Claude models in the cloud. Fast and accurate, billed per token to your API key."
+- "OpenAI-compatible", while `openai_available`, described "Any server with an OpenAI-compatible API: OpenRouter, vLLM, LM Studio, LiteLLM."
 
-Changing the choice SHALL be saved from the save bar as `ai_provider`. While `anthropic_available` is `false`, no choice SHALL show, unless `"anthropic"` is saved. Then the card SHALL say `Anthropic needs an API key. Set YARRTUBE_ANTHROPIC_API_KEY and restart yarrtube.` and offer only "Ollama".
+Changing the choice SHALL be saved from the save bar as `ai_provider`. While neither is available, no choice SHALL show, unless a provider that isn't available is saved. Then the card SHALL say `Anthropic needs an API key. Set YARRTUBE_ANTHROPIC_API_KEY and restart yarrtube.` or `The OpenAI-compatible server needs a URL. Set YARRTUBE_OPENAI_API_URL and restart yarrtube.` and offer the available providers.
 
 #### Scenario: No key
-- **WHEN** `anthropic_available` is `false` and the saved provider is Ollama
+- **WHEN** `anthropic_available` and `openai_available` are `false` and the saved provider is Ollama
 - **THEN** no provider choice is shown
 
 #### Scenario: Switching to Anthropic
@@ -262,6 +277,14 @@ Changing the choice SHALL be saved from the save bar as `ai_provider`. While `an
 #### Scenario: Key removed
 - **WHEN** the saved provider is `"anthropic"` and `anthropic_available` is `false`
 - **THEN** the card says `Anthropic needs an API key. Set YARRTUBE_ANTHROPIC_API_KEY and restart yarrtube.` and offers "Ollama"
+
+#### Scenario: Only the OpenAI-compatible server configured
+- **WHEN** `openai_available` is `true` and `anthropic_available` is `false`
+- **THEN** the card offers "Ollama" and "OpenAI-compatible", and not "Anthropic"
+
+#### Scenario: Switching to an OpenAI-compatible server
+- **WHEN** `openai_available` is `true`, a user selects "OpenAI-compatible", picks a model for each feature that's on and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with `ai_provider` `"openai"` and the picked models is sent, the Ollama URL field is hidden and the cards show the OpenAI-compatible settings
 
 ### Requirement: Test Anthropic Connection
 While Anthropic is selected, activating "Test connection" SHALL check Anthropic and show `Connected to Anthropic, <n> models` on success or the daemon's error message on failure. The button SHALL be disabled while a check is running.
@@ -290,14 +313,18 @@ While Anthropic is selected, in each of the Summaries and Categorization section
 - **THEN** "Model" is a text field holding the saved Anthropic model
 
 ### Requirement: Effort Field
-While Anthropic is selected, the "Summaries" and "Categorization" cards SHALL each show "Effort" directly, as a segmented choice of "Low", "Medium" and "High" (accessible names "Summaries effort" and "Categorization effort"). It SHALL be filled with the card's saved effort and saved from the save bar as `anthropic_summaries_effort` or `anthropic_categorization_effort`.
+While Anthropic or the OpenAI-compatible provider is selected, the "Summaries" and "Categorization" cards SHALL each show "Effort" directly, as a segmented choice of "Low", "Medium" and "High" (accessible names "Summaries effort" and "Categorization effort"). It SHALL be filled with the card's saved effort for the selected provider and saved from the save bar as `anthropic_summaries_effort`, `anthropic_categorization_effort`, `openai_summaries_effort` or `openai_categorization_effort`.
 
 #### Scenario: Changing effort
 - **WHEN** Anthropic is selected and a user chooses "Low" in "Summaries effort" and activates "Save changes"
 - **THEN** a `PATCH /api/preferences` with only `anthropic_summaries_effort` `"low"` is sent
 
+#### Scenario: Changing OpenAI-compatible effort
+- **WHEN** the OpenAI-compatible provider is selected and a user chooses "High" in "Categorization effort" and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with only `openai_categorization_effort` `"high"` is sent
+
 ### Requirement: Tagging Section
-The "Tagging" card SHALL have a "Tagging" switch beside its heading, filled with `tagging_enabled`, with the description "Tag new videos by mood and topic for the home's Just listen and Focus rows. One small call per video." It SHALL have "Model", disabled while tagging is off, listed as in "Model Picker" or "Anthropic Model Picker" for the selected provider. Only while tagging is on, it SHALL show, with Ollama, "Context length" directly in the card, and with Anthropic, "Effort" (accessible name "Tagging effort") as in "Effort Field". The whole card SHALL be disabled while "AI features" is off. Changes SHALL be saved from the save bar, sending only the changed fields, named "Tagging", "Tagging model", "Tagging context length" or "Tagging effort" in the bar.
+The "Tagging" card SHALL have a "Tagging" switch beside its heading, filled with `tagging_enabled`, with the description "Tag new videos by mood and topic for the home's Just listen and Focus rows. One small call per video." It SHALL have "Model", disabled while tagging is off, listed as in "Model Picker", "Anthropic Model Picker" or "OpenAI-Compatible Model Picker" for the selected provider. Only while tagging is on, it SHALL show, with Ollama, "Context length" directly in the card, and with Anthropic or the OpenAI-compatible provider, "Effort" (accessible name "Tagging effort") as in "Effort Field". The whole card SHALL be disabled while "AI features" is off. Changes SHALL be saved from the save bar, sending only the changed fields, named "Tagging", "Tagging model", "Tagging context length" or "Tagging effort" in the bar.
 
 #### Scenario: Fresh install with AI on
 - **WHEN** a user turns "AI features" on with Ollama selected and nothing else saved
@@ -310,6 +337,10 @@ The "Tagging" card SHALL have a "Tagging" switch beside its heading, filled with
 #### Scenario: Saving the Anthropic tagging model
 - **WHEN** Anthropic is selected, a user picks `claude-sonnet-5-5` in the Tagging "Model" and activates "Save changes"
 - **THEN** a `PATCH /api/preferences` with only `anthropic_tagging_model` `"claude-sonnet-5-5"` is sent and "Saved" shows
+
+#### Scenario: Saving the OpenAI-compatible tagging model
+- **WHEN** the OpenAI-compatible provider is selected, a user picks `glm-5.3-flash` in the Tagging "Model" and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with only `openai_tagging_model` `"glm-5.3-flash"` is sent
 
 #### Scenario: Saving the Ollama context length
 - **WHEN** Ollama is selected, a user changes the Tagging "Context length" to `4096` and activates "Save changes"
@@ -326,3 +357,82 @@ The "Tagging" card SHALL have a "Tagging" switch beside its heading, filled with
 #### Scenario: Categories off
 - **WHEN** `categories_enabled` is off
 - **THEN** the "Tagging" card is still shown
+
+### Requirement: Test OpenAI-Compatible Connection
+While the OpenAI-compatible provider is selected, activating "Test connection" SHALL check the server and show `Connected to the OpenAI-compatible server, <n> models` on success or the daemon's error message on failure. The button SHALL be disabled while a check is running.
+
+#### Scenario: Server works
+- **WHEN** a user selects "OpenAI-compatible" and activates "Test connection", and the server lists 6 models
+- **THEN** the page shows `Connected to the OpenAI-compatible server, 6 models`
+
+#### Scenario: Key rejected
+- **WHEN** a user activates "Test connection" and the daemon answers with HTTP status 502
+- **THEN** the page shows the daemon's error message
+
+### Requirement: OpenAI-Compatible Model Picker
+While the OpenAI-compatible provider is selected, in each of the Summaries, Categorization and Tagging sections, when the server's models are known, "Model" SHALL list their ids in the order the daemon gives, with a `Pick a model` placeholder while none is saved; a saved id not in the list SHALL still be listed, marked `(not available)`. When the models are unknown, "Model" SHALL be a text field. On load with the provider saved, the page SHALL check the server once to fetch its models.
+
+#### Scenario: Models listed after testing the connection
+- **WHEN** a user selects "OpenAI-compatible", activates "Test connection" and the server lists `deepseek-v4.1-flash` and `glm-5.3-flash`
+- **THEN** each "Model" lists `deepseek-v4.1-flash` then `glm-5.3-flash` and shows `Pick a model`
+
+#### Scenario: Retired model
+- **WHEN** the saved `openai_summaries_model` is `deepseek-v4-flash` and the server no longer lists it
+- **THEN** "Model" lists the server's models and `deepseek-v4-flash (not available)`, with the latter selected
+
+#### Scenario: Check failed
+- **WHEN** checking the server fails on load
+- **THEN** "Model" is a text field holding the saved model, empty when none is saved
+
+### Requirement: Categorization Engine Choice
+While categorization is on, the "Categorization" card SHALL offer an engine choice with two options, set to the saved `categorization_engine`:
+- "Chat model", described "Your Ollama server or Anthropic turns each video into categories from its summary."
+- "Decision model", described "OpenRouter's decision models answer a yes/no question per category with a probability. Faster and cheaper."
+
+Changing the choice SHALL be saved from the save bar as `categorization_engine`; the user also picks a decision model (see "Decision Model Picker") before saving, and a save of `"decisions"` without one leaves the daemon's answer `Pick a decision model` in the bar. While `openrouter_available` is `false`, the "Decision model" option SHALL NOT be offered, unless `"decisions"` is saved. Then the card SHALL say `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and offer only "Chat model".
+
+#### Scenario: No OpenRouter key
+- **WHEN** `openrouter_available` is `false` and the saved engine is `"chat"`
+- **THEN** the "Decision model" option is not shown
+
+#### Scenario: Switching to decisions
+- **WHEN** `openrouter_available` is `true`, a user selects "Decision model", picks `nace-ai/drex-max-v2` in "Model" and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with `categorization_engine` `"decisions"` and `openrouter_categorization_model` `"nace-ai/drex-max-v2"` is sent, and the card shows the decision model picker, threshold and prompt
+
+#### Scenario: Switching to decisions without a model
+- **WHEN** `openrouter_available` is `true`, no decision model is saved, a user selects "Decision model" and activates "Save changes" without picking one
+- **THEN** a `PATCH /api/preferences` with `categorization_engine` `"decisions"` is sent, and the bar says `Pick a decision model`
+
+#### Scenario: Key removed
+- **WHEN** the saved engine is `"decisions"` and `openrouter_available` is `false`
+- **THEN** the card says `Decision models need an API key. Set YARRTUBE_OPENROUTER_API_KEY and restart yarrtube.` and offers only "Chat model"
+
+### Requirement: Decision Model Picker
+While the decisions engine is selected, "Model" SHALL list the ids of OpenRouter's decision models in the order the daemon gives, with a `Pick a model` placeholder while none is saved (`openrouter_categorization_model` is `null`); a saved id not in the list SHALL still be listed, marked `(not available)`. When the models are unknown, "Model" SHALL be a text field holding the saved decision model, empty when none is saved. On load with the decisions engine saved, the page SHALL check OpenRouter once to fetch its models.
+
+#### Scenario: Models listed, none picked
+- **WHEN** a user opens `/ai` with the decisions engine saved, no decision model saved, and OpenRouter listing `nace-ai/drex-max-v2` then `openai/gpt-6-luna-decisions`
+- **THEN** the decision "Model" lists `nace-ai/drex-max-v2` then `openai/gpt-6-luna-decisions` and shows `Pick a model`
+
+#### Scenario: Saving the picked model
+- **WHEN** the decisions engine is selected and a user picks `nace-ai/drex-max-v2` in "Model" and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with only `openrouter_categorization_model` `"nace-ai/drex-max-v2"` is sent
+
+#### Scenario: Retired model
+- **WHEN** the saved decision model is `old/model` and OpenRouter no longer lists it
+- **THEN** "Model" lists OpenRouter's decision models and `old/model (not available)`, with the latter selected
+
+#### Scenario: Check failed
+- **WHEN** checking OpenRouter fails on load
+- **THEN** "Model" is a text field holding the saved decision model, empty when none is saved
+
+### Requirement: Decision Threshold Field
+While the decisions engine is selected, "Threshold" SHALL be a number field filled with the saved `openrouter_categorization_threshold`, saved from the save bar as `openrouter_categorization_threshold`. Its help SHALL say a video is put in a category when the decision model's probability is at or above it. A value that isn't a number from 0 to 1 SHALL stop the save and show `Threshold must be between 0 and 1 (got <value>)` in the bar.
+
+#### Scenario: Changing the threshold
+- **WHEN** the decisions engine is selected, a user changes "Threshold" to `0.7` and activates "Save changes"
+- **THEN** a `PATCH /api/preferences` with only `openrouter_categorization_threshold` `0.7` is sent
+
+#### Scenario: Threshold out of range
+- **WHEN** a user sets "Threshold" to `1.5` and activates "Save changes"
+- **THEN** nothing is sent and the bar says `Threshold must be between 0 and 1 (got 1.5)`

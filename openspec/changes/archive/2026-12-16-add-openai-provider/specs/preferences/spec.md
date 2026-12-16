@@ -35,6 +35,10 @@ The daemon SHALL keep one set of preferences: `categories_enabled`, `home_show_n
 - **WHEN** preferences were saved by a version with Anthropic settings but no OpenAI-compatible ones
 - **THEN** the saved preferences keep their values and every OpenAI-compatible preference reads as its default
 
+#### Scenario: Turning new for you off
+- **WHEN** a client sends `PATCH /api/preferences` with only `home_show_new_for_you` `false`
+- **THEN** the daemon responds with HTTP status 200 and `home_show_new_for_you` `false`, and every other preference is unchanged
+
 ### Requirement: AI Provider Preference
 `ai_provider` SHALL be `"ollama"`, `"anthropic"` or `"openai"`, else rejected with HTTP status 400 and the message `AI provider must be "ollama", "anthropic" or "openai" (got "<value>")`. Saving `"anthropic"` while `anthropic_available` is `false` SHALL be rejected with HTTP status 400 and the message `Set YARRTUBE_ANTHROPIC_API_KEY to use Anthropic`. Saving `"openai"` while `openai_available` is `false` SHALL be rejected with HTTP status 400 and the message `Set YARRTUBE_OPENAI_API_URL to use an OpenAI-compatible server`. Every AI feature SHALL run on the saved provider.
 

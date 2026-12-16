@@ -93,6 +93,10 @@ Each tagging SHALL be one call to the saved provider's tagging model. The call S
 - **WHEN** Anthropic is the provider with `anthropic_tagging_model` `claude-haiku-5-5` and effort `low`
 - **THEN** the call uses `claude-haiku-5-5` with effort `low`
 
+#### Scenario: OpenAI-compatible call
+- **WHEN** the OpenAI-compatible provider is saved with `openai_tagging_model` `deepseek-v4.1-flash` and effort `low`
+- **THEN** the call uses `deepseek-v4.1-flash` with `reasoning_effort` `low`, bound to the answer's strict JSON schema
+
 ### Requirement: Tagging Answer
 A usable answer SHALL have `mood` among `listen` (fine with audio only), `focus` (dense, needs attention), `light` (casual entertainment) and `unsure`, and `topics` as a list of strings. Each topic SHALL be normalized (see "Topic Normalization"); empty and repeated topics SHALL be dropped and only the first 3 kept. An answer that is not such JSON, a refusal, or a call stopped at the output limit SHALL be a failed attempt under `video-retries`.
 
@@ -174,10 +178,14 @@ A failed tagging attempt SHALL follow `video-retries`: Retrying with backoff, Fa
 - **THEN** it is Failed
 
 ### Requirement: Tagging Settings Change Retries Failed Taggings
-Changing the provider, the Ollama URL, `tagging_model`, `tagging_context_length`, `anthropic_tagging_model` or `anthropic_tagging_effort` SHALL put every Failed tagging back to Pending with no failed attempts. Turning `tagging_enabled` on or off SHALL NOT.
+Changing the provider, the Ollama URL, `tagging_model`, `tagging_context_length`, `anthropic_tagging_model`, `anthropic_tagging_effort`, `openai_tagging_model` or `openai_tagging_effort` SHALL put every Failed tagging back to Pending with no failed attempts. Turning `tagging_enabled` on or off SHALL NOT.
 
 #### Scenario: Model changed after failures
 - **WHEN** a video's tagging is Failed and a client changes `anthropic_tagging_model`
+- **THEN** the video's tagging is Pending with no failed attempts
+
+#### Scenario: OpenAI-compatible model changed after failures
+- **WHEN** a video's tagging is Failed and a client changes `openai_tagging_model`
 - **THEN** the video's tagging is Pending with no failed attempts
 
 #### Scenario: Only turned on

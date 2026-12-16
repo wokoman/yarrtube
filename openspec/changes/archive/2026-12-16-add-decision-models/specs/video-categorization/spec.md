@@ -59,7 +59,7 @@ A categorization SHALL re-check, when it runs, the conditions for scheduling it 
 - **THEN** the verdict for "Sicilian" is stored, none for "Tech", and "Tech" stays pending
 
 ### Requirement: What The Model Is Asked
-With the chat engine, each call SHALL send the saved categorization prompt (or the shipped one) as the system message. The user message SHALL hold the video's title, channel or playlist name, length in whole minutes, chapters (each as `<start> <title>`, or `(none)`) and summary, then every category asked about, each as its name and AI prompt, and SHALL ask for a JSON answer with one entry per category, keyed by its name, each a one-sentence `reason` then a boolean `belongs`.
+With the chat engine, each call SHALL send the saved categorization prompt (or the shipped one) as the system message. For a video with a summary, the user message SHALL hold the video's title, channel or playlist name, length in whole minutes, chapters (each as `<start> <title>`, or `(none)`) and summary. For a video with no summary (see "Categorizing Without A Summary"), the user message SHALL hold the title, channel or playlist name, length, chapters, description, genre and YouTube tags, and SHALL NOT hold a summary. Either message SHALL then hold every category asked about, each as its name and AI prompt, and SHALL ask for a JSON answer with one entry per category, keyed by its name, each a one-sentence `reason` then a boolean `belongs`.
 
 #### Scenario: Request sent
 - **WHEN** a video titled "Crushing the Sicilian" with chapter "0:00 Intro" is evaluated for "Sicilian" and "Tech"
@@ -68,6 +68,10 @@ With the chat engine, each call SHALL send the saved categorization prompt (or t
 #### Scenario: One category
 - **WHEN** a video is evaluated for "Sicilian" only
 - **THEN** the user message lists "Sicilian" alone, in the same shape
+
+#### Scenario: No summary
+- **WHEN** a video with no summary is evaluated for "Sicilian"
+- **THEN** the user message holds the title, the channel name, the length, the chapters, the description, the genre and the YouTube tags, and no summary
 
 ### Requirement: Categorization Request Settings
 With the chat engine and the Ollama provider, each request SHALL use the saved categorization model, temperature 0, the categorization context length (see `preferences`), the answer's JSON schema with every category asked about required, and an output cap of 1,365 tokens per category asked, at least 3,072 and at most the context length. Thinking SHALL be requested when Ollama lists it among the model's capabilities. Every request SHALL tell Ollama neither to truncate the prompt nor to shift the context.
@@ -131,7 +135,7 @@ A call SHALL be rejected when Ollama stopped at the output limit, when Ollama re
 - **THEN** the categorization stops as when Ollama is unavailable, and the 9 stay pending
 
 ### Requirement: Ollama Unavailable For Categorization
-Before asking, the categorization SHALL check the provider and its models. When the provider is unavailable, on that check or on any call of the run (the fallback included), the categorization SHALL stop with a logged warning, storing nothing more, leave its status and failed attempts unchanged, write no `failed` verdict, and re-queue it 6 hours later (see "Waiting For Ollama" in `video-retries`), without failing the task. Verdicts stored earlier in the run SHALL be kept. With Ollama, unavailable is when it can't be connected to or the saved categorization model isn't installed on it; with Anthropic, when no key is set, the saved Anthropic categorization model isn't listed, or a call finds Anthropic unavailable (see `llm-connection`); with the decisions engine, when no OpenRouter key is set, no decision model is saved, the saved decision model isn't among OpenRouter's decision models, or a decision call finds OpenRouter unavailable (see `llm-connection`).
+Before asking, the categorization SHALL check the provider and its models. When the provider is unavailable, on that check or on any call of the run (the fallback included), the categorization SHALL stop with a logged warning, storing nothing more, leave its status and failed attempts unchanged, write no `failed` verdict, and re-queue it 6 hours later (see "Waiting For Ollama" in `video-retries`), without failing the task. Verdicts stored earlier in the run SHALL be kept. With Ollama, unavailable is when it can't be connected to or the saved categorization model isn't installed on it; with Anthropic, when no key is set, the saved Anthropic categorization model isn't listed, or a call finds Anthropic unavailable (see `llm-connection`); with an OpenAI-compatible server, when no URL is set, no categorization model is saved, the saved model isn't listed, or a call finds the server unavailable (see `llm-connection`); with the decisions engine, when no OpenRouter key is set, no decision model is saved, the saved decision model isn't among OpenRouter's decision models, or a decision call finds OpenRouter unavailable (see `llm-connection`).
 
 #### Scenario: Ollama down
 - **WHEN** Ollama can't be connected to when a categorization runs
@@ -161,6 +165,10 @@ Before asking, the categorization SHALL check the provider and its models. When 
 - **WHEN** the provider is Anthropic and the saved Anthropic categorization model isn't among those Anthropic lists
 - **THEN** Anthropic is not asked, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
 
+#### Scenario: OpenAI-compatible server out of credit
+- **WHEN** the provider is OpenAI-compatible and the categorization call is answered 402
+- **THEN** no verdict is stored, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
+
 #### Scenario: OpenRouter key revoked
 - **WHEN** the engine is decisions and the decision call is answered 401
 - **THEN** no verdict is stored, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
@@ -178,7 +186,7 @@ Before asking, the categorization SHALL check the provider and its models. When 
 - **THEN** no verdict is stored, the categorization keeps its status and failed attempts, and it is re-queued 6 hours later
 
 ### Requirement: Failed Verdicts Reset
-Saving a change to the AI provider, the Ollama URL or to any categorization setting that changes how the model is called (the Ollama model, context length, temperature and thinking, the Anthropic categorization model and effort, the engine, the OpenRouter decision model and threshold, and the prompt) SHALL delete every `failed` verdict; turning categorization on or off is not such a change. Saving a different AI prompt for a category SHALL delete that category's `failed` verdicts. The categorization of every video that had a deleted `failed` verdict SHALL be Pending; other videos' categorization SHALL be unchanged. Saving the same values SHALL change nothing. A threshold change also re-scores stored decision verdicts immediately (see "Decision Verdicts"). A categorization that started before such a change SHALL NOT store `failed` verdicts after it; when that leaves a category pending, its categorization SHALL be Pending with no failed attempts instead of Failed.
+Saving a change to the AI provider, the Ollama URL or to any categorization setting that changes how the model is called (the Ollama model, context length, temperature and thinking, the Anthropic categorization model and effort, the OpenAI-compatible categorization model and effort, the engine, the OpenRouter decision model and threshold, and the prompt) SHALL delete every `failed` verdict; turning categorization or `categorization_without_summary` on or off is not such a change. Saving a different AI prompt for a category SHALL delete that category's `failed` verdicts. The categorization of every video that had a deleted `failed` verdict SHALL be Pending; other videos' categorization SHALL be unchanged. Saving the same values SHALL change nothing. A threshold change also re-scores stored decision verdicts immediately (see "Decision Verdicts"). A categorization that started before such a change SHALL NOT store `failed` verdicts after it; when that leaves a category pending, its categorization SHALL be Pending with no failed attempts instead of Failed.
 
 #### Scenario: New model
 - **WHEN** a video has an `failed` verdict for "Tech" and the categorization model is changed
@@ -191,6 +199,10 @@ Saving a change to the AI provider, the Ollama URL or to any categorization sett
 #### Scenario: Categorization turned off
 - **WHEN** a video has an `failed` verdict for "Tech" and categorization is turned off
 - **THEN** its `failed` verdict is kept
+
+#### Scenario: Without summary turned on
+- **WHEN** a video's categorization is Failed with a `failed` verdict for "Tech" and `categorization_without_summary` is turned on
+- **THEN** its `failed` verdict is kept and its categorization stays Failed
 
 #### Scenario: Another category's failure kept
 - **WHEN** a video's categorization is Failed with a `failed` verdict for "Chess" and "Tech"'s AI prompt is changed
@@ -216,6 +228,10 @@ Saving a change to the AI provider, the Ollama URL or to any categorization sett
 - **WHEN** a video has a `failed` verdict for "Tech" and `anthropic_categorization_effort` is changed
 - **THEN** "Tech" is pending for the video again
 
+#### Scenario: OpenAI-compatible effort changed
+- **WHEN** a video has a `failed` verdict for "Tech" and `openai_categorization_effort` is changed
+- **THEN** "Tech" is pending for the video again
+
 #### Scenario: Engine switched
 - **WHEN** a video has a `failed` verdict for "Tech" and `categorization_engine` is changed between `"chat"` and `"decisions"`
 - **THEN** "Tech" is pending for the video again and its categorization is Pending
@@ -234,6 +250,14 @@ Each call SHALL be logged at info level with the video, the categories asked, wh
 #### Scenario: Verdict logged
 - **WHEN** the model answers for a video about "Sicilian" and "Tech"
 - **THEN** an info line names the video, both categories, the tokens and the duration, and an info line per category names the video, the category, the verdict and the reason
+
+#### Scenario: Call without thinking logged
+- **WHEN** the call about "Tech" with thinking stops at the output limit and "Tech" is asked again without thinking
+- **THEN** the first call's info line says it thought and is not a retry without thinking, and the second's says it didn't think and is one
+
+#### Scenario: Fallback logged
+- **WHEN** the call about 9 categories for a video, without thinking, stops at the output limit
+- **THEN** a warning names the video, the output limit and that each category is asked on its own
 
 #### Scenario: Decision verdict logged
 - **WHEN** the decision engine answers 0.97 for a video and "Tech"
